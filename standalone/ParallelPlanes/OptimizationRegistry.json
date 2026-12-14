@@ -1,0 +1,428 @@
+{
+  "Version": 1,
+  "EngineFingerprint": "A559AA772FD136379155EFA71F00C47AAD34BBFEAE6196B0FE1047D0645CBD26",
+  "EngineVersion": "Verified standalone GTA x86 exemplar",
+  "Categories": [
+    {
+      "Id": "cpu",
+      "Name": "CPU & Multithreading"
+    },
+    {
+      "Id": "pacing",
+      "Name": "Frame Pacing & Timing"
+    },
+    {
+      "Id": "collision",
+      "Name": "Collision & Spatial Processing"
+    },
+    {
+      "Id": "physics",
+      "Name": "Physics & Simulation"
+    },
+    {
+      "Id": "render",
+      "Name": "Rendering & Geometry"
+    },
+    {
+      "Id": "visibility",
+      "Name": "Visibility & World Processing"
+    },
+    {
+      "Id": "stream",
+      "Name": "Asset & Model Streaming"
+    },
+    {
+      "Id": "texture",
+      "Name": "Textures & Graphics Resources"
+    },
+    {
+      "Id": "animation",
+      "Name": "Animation & Character Processing"
+    },
+    {
+      "Id": "memory",
+      "Name": "Memory & Cache Management"
+    },
+    {
+      "Id": "adaptive",
+      "Name": "Adaptive Workload Management"
+    },
+    {
+      "Id": "windows",
+      "Name": "System & OS Optimization"
+    }
+  ],
+  "Optimizations": [
+    {
+      "Id": "workers",
+      "Category": "cpu",
+      "DisplayName": "Native worker allocation",
+      "Description": "Caps the existing native scheduler. Auto uses the process's eligible CPUs and hardware topology.",
+      "ExpectedBenefit": "Bounded background CPU usage.",
+      "Status": "Implemented",
+      "Validation": "Win32 and scheduler checks",
+      "Execution": "worker_policy",
+      "Fallback": "Reject an unavailable explicit minimum before launch.",
+      "Dependencies": [
+        "collision"
+      ],
+      "Conflicts": [],
+      "Parameters": [
+        {
+          "Id": "maximumWorkers",
+          "Name": "Maximum workers (0 = automatic)",
+          "Min": 0,
+          "Max": 3,
+          "Default": 0
+        }
+      ],
+      "ResourceRequirements": "Automatic allocation remains capped at two. An explicit third requires adaptive scheduling and verified single-group spare capacity.",
+      "Restart": true,
+      "Fingerprint": "A559AA772FD136379155EFA71F00C47AAD34BBFEAE6196B0FE1047D0645CBD26",
+      "Domain": "Native"
+    },
+    {
+      "Id": "pacing",
+      "Category": "pacing",
+      "DisplayName": "Wait-based frame pacing",
+      "Description": "Sleeps before GTA's original clock check and preserves its final timing decision.",
+      "ExpectedBenefit": "Less busy-wait CPU in earlier gameplay testing.",
+      "Status": "Experimental",
+      "Validation": "Earlier live CPU evidence; new build offline verified",
+      "Execution": "slept",
+      "Fallback": "Falls back to the stock limiter after timer errors or repeated late wakes.",
+      "Dependencies": [],
+      "Conflicts": [],
+      "Parameters": [
+        {
+          "Id": "pacingGuard",
+          "Name": "Initial timer guard (µs)",
+          "Min": 300,
+          "Max": 3000,
+          "Default": 500
+        }
+      ],
+      "ResourceRequirements": "Standalone owner-thread publication where applicable.",
+      "Restart": true,
+      "Fingerprint": "A559AA772FD136379155EFA71F00C47AAD34BBFEAE6196B0FE1047D0645CBD26",
+      "Domain": "Native",
+      "Bit": 1
+    },
+    {
+      "Id": "collision",
+      "Category": "collision",
+      "DisplayName": "Asynchronous triangle planes",
+      "Description": "Prepares collision planes on owned geometry and validates them before publication.",
+      "ExpectedBenefit": "Avoid some owner-thread calculations on ready cache hits.",
+      "Status": "Experimental",
+      "Validation": "Offline and earlier live parity; no overall frame gain established",
+      "Execution": "published",
+      "Fallback": "Stock calculation on a miss, mismatch, or stale result.",
+      "Dependencies": [],
+      "Conflicts": [],
+      "Parameters": [
+        {
+          "Id": "minimumTriangles",
+          "Name": "Minimum triangles per mesh",
+          "Min": 8,
+          "Max": 1024,
+          "Default": 96
+        }
+      ],
+      "ResourceRequirements": "Native workers; bounded immutable snapshots and result cache.",
+      "Restart": true,
+      "Fingerprint": "A559AA772FD136379155EFA71F00C47AAD34BBFEAE6196B0FE1047D0645CBD26",
+      "Domain": "Native",
+      "Bit": 2
+    },
+    {
+      "Id": "physics_bounds",
+      "Category": "physics",
+      "DisplayName": "Static contact candidate filtering",
+      "Description": "Stock world passes mutate shared scan stamps and process contacts in order. A read-only rejection stage needs matched contact-set evidence.",
+      "ExpectedBenefit": "Potentially fewer expensive contact candidates.",
+      "Status": "Unavailable",
+      "Validation": "No adapted live consumer",
+      "Execution": "none",
+      "Fallback": "Stock physics, vehicle and environment processing.",
+      "Dependencies": [],
+      "Conflicts": [],
+      "Parameters": [],
+      "ResourceRequirements": "Standalone owner-thread publication where applicable.",
+      "Restart": false,
+      "Fingerprint": "A559AA772FD136379155EFA71F00C47AAD34BBFEAE6196B0FE1047D0645CBD26",
+      "Domain": "Native"
+    },
+    {
+      "Id": "stencil",
+      "Category": "render",
+      "DisplayName": "Stencil shadow edges",
+      "Description": "Observe stock, audit the indexed kernel against stock, or enable replacement after its audit gate.",
+      "ExpectedBenefit": "Faster isolated dense-edge kernel.",
+      "Status": "Experimental",
+      "Validation": "Ordered Win32 kernel parity; live frame benefit unverified",
+      "Execution": "matches_applied",
+      "Fallback": "Stock for small lists, failed audits, or unrecognized contexts.",
+      "Dependencies": [],
+      "Conflicts": [],
+      "Parameters": [],
+      "ResourceRequirements": "Owner-side index; graphics device remains on its current thread.",
+      "Restart": true,
+      "Fingerprint": "A559AA772FD136379155EFA71F00C47AAD34BBFEAE6196B0FE1047D0645CBD26",
+      "Domain": "Native",
+      "Bit": 16,
+      "Choices": [
+        "Off",
+        "Observe",
+        "Audit",
+        "Optimize"
+      ]
+    },
+    {
+      "Id": "visibility",
+      "Category": "visibility",
+      "DisplayName": "Skip empty visibility cells",
+      "Description": "Skips verified empty ordinary and LOD cells. Ordinary cells retain the stock scratch writes.",
+      "ExpectedBenefit": "Avoids redundant work on empty cells.",
+      "Status": "Experimental",
+      "Validation": "Win32 grid and signature checks; live parity remains open",
+      "Execution": "lod_skipped, regular_skipped",
+      "Fallback": "Falls through to original traversal when the guard fails.",
+      "Dependencies": [],
+      "Conflicts": [],
+      "Parameters": [],
+      "ResourceRequirements": "Owns the visibility hook when enabled; pacing omits its duplicate observer.",
+      "Restart": true,
+      "Fingerprint": "A559AA772FD136379155EFA71F00C47AAD34BBFEAE6196B0FE1047D0645CBD26",
+      "Domain": "Native",
+      "Bit": 8
+    },
+    {
+      "Id": "model_stream",
+      "Category": "stream",
+      "DisplayName": "Streamed geometry triangle conversion",
+      "Description": "Vectorizes the stock field permutation after a successful triangle read. Allocation, streaming and registration stay on the owner.",
+      "ExpectedBenefit": "Less CPU time rearranging eligible streamed triangle records.",
+      "Status": "Experimental",
+      "Validation": "Exact Win32 stock loop and bridge parity; gameplay unverified",
+      "Execution": "model_triangle_shuffle_uses",
+      "Fallback": "Stock triangle conversion on small or unsupported inputs.",
+      "Dependencies": [],
+      "Conflicts": [],
+      "Parameters": [],
+      "ResourceRequirements": "SSE2 and the pinned Win32 stream reader.",
+      "Restart": true,
+      "Fingerprint": "A559AA772FD136379155EFA71F00C47AAD34BBFEAE6196B0FE1047D0645CBD26",
+      "Domain": "Native",
+      "Bit": 128
+    },
+    {
+      "Id": "texture_copy",
+      "Category": "texture",
+      "DisplayName": "Native texture payload copy",
+      "Description": "Copies eligible native TXD payloads on the rendering owner thread. GTA retains allocation, upload and registration.",
+      "ExpectedBenefit": "Reduce CPU time copying eligible payloads.",
+      "Status": "Experimental",
+      "Validation": "Win32 fixtures and signature checks; gameplay unverified",
+      "Execution": "texture_copy copied",
+      "Fallback": "Unsupported streams or buffers use the stock copy.",
+      "Dependencies": [],
+      "Conflicts": [],
+      "Parameters": [],
+      "ResourceRequirements": "Exact standalone engine and eligible RenderWare memory stream.",
+      "Restart": true,
+      "Fingerprint": "A559AA772FD136379155EFA71F00C47AAD34BBFEAE6196B0FE1047D0645CBD26",
+      "Domain": "Native",
+      "Bit": 64
+    },
+    {
+      "Id": "texture_format",
+      "Category": "texture",
+      "DisplayName": "DXT device-format memo",
+      "Description": "Reuses successful identical DXT device-format queries within one stock TXD conversion.",
+      "ExpectedBenefit": "Avoids redundant D3D9 driver queries.",
+      "Status": "Experimental",
+      "Validation": "Pinned Win32 call sites and direct D3D9 parity fixture; gameplay unverified",
+      "Execution": "texture_format_cache",
+      "Fallback": "Uses stock on a miss, failure or mismatch.",
+      "Dependencies": [],
+      "Conflicts": [],
+      "Parameters": [],
+      "ResourceRequirements": "Exact standalone engine and eligible RenderWare memory stream.",
+      "Restart": true,
+      "Fingerprint": "A559AA772FD136379155EFA71F00C47AAD34BBFEAE6196B0FE1047D0645CBD26",
+      "Domain": "Native",
+      "Bit": 512
+    },
+    {
+      "Id": "texture_layout",
+      "Category": "texture",
+      "DisplayName": "DXT mip preparation",
+      "Description": "Offline parser validates mip payloads. The stock callback returns an already-constructed texture and has no verified prepared-layout entry point.",
+      "ExpectedBenefit": "Avoid redundant conversion only if an owner-side consumer exists.",
+      "Status": "Offline",
+      "Validation": "Offline parser and archive regression tests",
+      "Execution": "none",
+      "Fallback": "Stock texture creation, upload, and registration.",
+      "Dependencies": [],
+      "Conflicts": [],
+      "Parameters": [],
+      "ResourceRequirements": "Standalone owner-thread publication where applicable.",
+      "Restart": false,
+      "Fingerprint": "A559AA772FD136379155EFA71F00C47AAD34BBFEAE6196B0FE1047D0645CBD26",
+      "Domain": "Native"
+    },
+    {
+      "Id": "animation_pose",
+      "Category": "animation",
+      "DisplayName": "Compressed keyframe decode",
+      "Description": "Vectorizes exact fields in eligible root and rotation-only tracks. Stock x87 time and publication stay in place.",
+      "ExpectedBenefit": "Less CPU time decompressing eligible root sequences.",
+      "Status": "Experimental",
+      "Validation": "Exact Win32 decode fixture under four rounding modes; gameplay unverified",
+      "Execution": "animation_root_decode_uses, animation_rotation_decode_uses",
+      "Fallback": "Stock decoding for short, overlapping or unsupported inputs.",
+      "Dependencies": [],
+      "Conflicts": [],
+      "Parameters": [],
+      "ResourceRequirements": "SSE2 and the pinned Win32 sequence decoder.",
+      "Restart": true,
+      "Fingerprint": "A559AA772FD136379155EFA71F00C47AAD34BBFEAE6196B0FE1047D0645CBD26",
+      "Domain": "Native",
+      "Bit": 256
+    },
+    {
+      "Id": "cache",
+      "Category": "memory",
+      "DisplayName": "Collision cache reuse and expiry",
+      "Description": "Bounds retained collision result bytes and evicts aged or excess entries. In-flight work remains separately bounded.",
+      "ExpectedBenefit": "Avoids stale data and excessive pending work.",
+      "Status": "Implemented",
+      "Validation": "Bounds and offline regression checks",
+      "Execution": "expired",
+      "Fallback": "Clears retained results on Windows low-memory notification. Stock planes handle invalidation and cache misses.",
+      "Dependencies": [
+        "collision"
+      ],
+      "Conflicts": [],
+      "Parameters": [
+        {
+          "Id": "collisionCacheKiB",
+          "Name": "Collision result budget (KiB)",
+          "Min": 1024,
+          "Max": 16384,
+          "Default": 8192
+        }
+      ],
+      "ResourceRequirements": "Applies only to retained collision buffers. Working snapshots are bounded separately.",
+      "Restart": true,
+      "Fingerprint": "A559AA772FD136379155EFA71F00C47AAD34BBFEAE6196B0FE1047D0645CBD26",
+      "Domain": "Native"
+    },
+    {
+      "Id": "adaptive",
+      "Category": "adaptive",
+      "DisplayName": "Demand-guided scheduling",
+      "Description": "Uses model demand and a bounded per-batch budget. Supported Windows CPU, memory and thermal signals reduce optional work.",
+      "ExpectedBenefit": "Reduces unnecessary preparation versus eager mode.",
+      "Status": "Experimental",
+      "Validation": "Earlier speculation reduction and offline policy checks",
+      "Execution": "prepared",
+      "Fallback": "Never waits for speculative output on the GTA owner thread.",
+      "Dependencies": [
+        "collision"
+      ],
+      "Conflicts": [],
+      "Parameters": [
+        {
+          "Id": "minimumWorkers",
+          "Name": "Minimum adaptive workers",
+          "Min": 1,
+          "Max": 2,
+          "Default": 1
+        }
+      ],
+      "ResourceRequirements": "Uses the selected worker cap; minimum cannot exceed effective capacity.",
+      "Restart": true,
+      "Fingerprint": "A559AA772FD136379155EFA71F00C47AAD34BBFEAE6196B0FE1047D0645CBD26",
+      "Domain": "Native",
+      "Bit": 4
+    },
+    {
+      "Id": "priority",
+      "Category": "windows",
+      "DisplayName": "Process priority",
+      "Description": "Raise the attached game's scheduler priority through Windows.",
+      "ExpectedBenefit": "Changes OS scheduling, without replacing GTA calculations.",
+      "Status": "Implemented",
+      "Validation": "Existing Windows control path; no new gameplay evidence",
+      "Execution": "os-only",
+      "Fallback": "Restore Stock Defaults conditionally restores prior Windows settings.",
+      "Dependencies": [],
+      "Conflicts": [],
+      "Parameters": [],
+      "ResourceRequirements": "Requires the corresponding Windows API and access to the selected process.",
+      "Restart": false,
+      "Fingerprint": null,
+      "Domain": "Windows",
+      "Control": "BoostPriorityCheck"
+    },
+    {
+      "Id": "processor",
+      "Category": "windows",
+      "DisplayName": "CPU Sets",
+      "Description": "Use Windows placement controls for the attached game.",
+      "ExpectedBenefit": "Changes OS scheduling, without replacing GTA calculations.",
+      "Status": "Implemented",
+      "Validation": "Existing Windows control path; no new gameplay evidence",
+      "Execution": "os-only",
+      "Fallback": "Restore Stock Defaults conditionally restores prior Windows settings.",
+      "Dependencies": [],
+      "Conflicts": [],
+      "Parameters": [],
+      "ResourceRequirements": "Requires the corresponding Windows API and access to the selected process.",
+      "Restart": false,
+      "Fingerprint": null,
+      "Domain": "Windows",
+      "Control": "BoostCpuSetsCheck"
+    },
+    {
+      "Id": "power",
+      "Category": "windows",
+      "DisplayName": "Power and Game Mode",
+      "Description": "Use Windows power controls with conditional recovery.",
+      "ExpectedBenefit": "Changes OS scheduling, without replacing GTA calculations.",
+      "Status": "Implemented",
+      "Validation": "Existing Windows control path; no new gameplay evidence",
+      "Execution": "os-only",
+      "Fallback": "Restore Stock Defaults conditionally restores prior Windows settings.",
+      "Dependencies": [],
+      "Conflicts": [],
+      "Parameters": [],
+      "ResourceRequirements": "Requires the corresponding Windows API and access to the selected process.",
+      "Restart": false,
+      "Fingerprint": null,
+      "Domain": "Windows",
+      "Control": "BoostPowerCheck"
+    },
+    {
+      "Id": "background",
+      "Category": "windows",
+      "DisplayName": "Background placement",
+      "Description": "Existing experimental E-core placement for eligible background processes.",
+      "ExpectedBenefit": "Changes OS scheduling, without replacing GTA calculations.",
+      "Status": "Implemented",
+      "Validation": "Existing Windows control path; no new gameplay evidence",
+      "Execution": "os-only",
+      "Fallback": "Restore Stock Defaults conditionally restores prior Windows settings.",
+      "Dependencies": [],
+      "Conflicts": [],
+      "Parameters": [],
+      "ResourceRequirements": "Requires the corresponding Windows API and access to the selected process.",
+      "Restart": false,
+      "Fingerprint": null,
+      "Domain": "Windows",
+      "Control": "BoostBgQuarantineCheck"
+    }
+  ]
+}

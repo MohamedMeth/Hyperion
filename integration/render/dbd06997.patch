@@ -1,0 +1,270 @@
+diff --git a/Client/core/CClientVariables.cpp b/Client/core/CClientVariables.cpp
+--- a/Client/core/CClientVariables.cpp
++++ b/Client/core/CClientVariables.cpp
+@@ -282,6 +282,9 @@
+     if (!Exists(__x)) \
+     Set(__x, __y)
+ #define _S(__x) std::string(__x)
++
++    // Developer experiments must remain opt-in on first use and after resetting settings.
++    DEFAULT("hyperion_render_cache", 0);
+ 
+     if (!Exists("nick"))
+     {
+diff --git a/Client/core/DXHook/CDirect3DEvents9.cpp b/Client/core/DXHook/CDirect3DEvents9.cpp
+--- a/Client/core/DXHook/CDirect3DEvents9.cpp
++++ b/Client/core/DXHook/CDirect3DEvents9.cpp
+@@ -1401,12 +1401,24 @@
+             IDirect3DVertexBuffer9* pStreamData = NULL;
+             UINT                    StreamOffset;
+             UINT                    StreamStride;
+-            pDevice->GetStreamSource(i, &pStreamData, &StreamOffset, &StreamStride);
++            const HRESULT           hr = pDevice->GetStreamSource(i, &pStreamData, &StreamOffset, &StreamStride);
+ 
+             if (pStreamData)
+             {
++                // Always query the real device. State blocks and raw device calls
++                // can change the stream, offset and stride outside the proxy.
+                 D3DVERTEXBUFFER_DESC VertexBufferDesc;
+-                pStreamData->GetDesc(&VertexBufferDesc);
++                auto*                cache = g_pDeviceState->pVertexSizeCache;
++                if (cache && cache->device == pDevice && SUCCEEDED(hr) && i < NUMELMS(cache->entries) && cache->CheckOwner())
++                {
++                    if (!cache->Read(i, pStreamData, VertexBufferDesc.Size))
++                    {
++                        SAFE_RELEASE(pStreamData);
++                        return false;
++                    }
++                }
++                else
++                    pStreamData->GetDesc(&VertexBufferDesc);
+                 SAFE_RELEASE(pStreamData);
+ 
+                 uint ReadOffsetStart = viMinBased * StreamStride + StreamOffset;
+diff --git a/Client/core/DXHook/CProxyDirect3DDevice9.cpp b/Client/core/DXHook/CProxyDirect3DDevice9.cpp
+--- a/Client/core/DXHook/CProxyDirect3DDevice9.cpp
++++ b/Client/core/DXHook/CProxyDirect3DDevice9.cpp
+@@ -431,6 +431,19 @@
+         }
+ 
+         // Adapter info collected in DeviceState
++    }
++
++    // Resolve once, before publishing DeviceState. Missing, invalid or late
++    // configuration keeps upstream behavior for this entire device lifetime.
++    int               renderMode = 0;
++    CClientVariables* variables = CClientVariables::GetSingletonPtr();
++    if (m_pDevice && IsMainThread() && variables && variables->Get("hyperion_render_cache", renderMode) && (renderMode == 1 || renderMode == 2))
++    {
++        m_vertexSizeCache.device = m_pDevice;
++        m_vertexSizeCache.owner = GetCurrentThreadId();
++        m_vertexSizeCache.mode = renderMode;
++        DeviceState.pVertexSizeCache = &m_vertexSizeCache;
++        m_vertexSizeCache.Report(true);
+     }
+ 
+     const uint64_t registrationToken = RegisterProxyDevice(this);
+@@ -481,6 +494,8 @@
+ 
+ CProxyDirect3DDevice9::~CProxyDirect3DDevice9()
+ {
++    if (DeviceState.pVertexSizeCache)
++        m_vertexSizeCache.Report(true);
+     const bool bWasRegistered = UnregisterProxyDevice(this, m_registrationToken);
+ 
+     bool         bRestoreGamma = false;
+@@ -836,6 +851,8 @@
+ 
+ HRESULT CProxyDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters)
+ {
++    if (DeviceState.pVertexSizeCache)
++        m_vertexSizeCache.Invalidate();
+     // Validate input parameters
+     if (!pPresentationParameters)
+     {
+@@ -1061,6 +1078,8 @@
+         return (hrCoopLevel != D3D_OK) ? hrCoopLevel : D3DERR_INVALIDCALL;
+     }
+ 
++    if (DeviceState.pVertexSizeCache)
++        m_vertexSizeCache.Report(false);
+     CDirect3DEvents9::OnPresent(m_pDevice, static_cast<IDirect3DDevice9*>(this));
+ 
+     // A fog flicker fix for some ATI cards
+@@ -1823,9 +1842,93 @@
+     return m_pDevice->GetVertexShaderConstantB(StartRegister, pConstantData, BoolCount);
+ }
+ 
++bool CProxyDirect3DDevice9::SVertexSizeCache::CheckOwner()
++{
++    // Never transfer a cached binding to a different thread. A foreign bind
++    // retires this device's cache before the reference could be released.
++    if (GetCurrentThreadId() != owner)
++    {
++        disabled.store(true, std::memory_order_release);
++        return false;
++    }
++    return !disabled.load(std::memory_order_acquire);
++}
++
++void CProxyDirect3DDevice9::SVertexSizeCache::Invalidate()
++{
++    if (!CheckOwner())
++        return;
++    for (auto& entry : entries)
++        entry = {};
++    ++invalidations;
++}
++
++void CProxyDirect3DDevice9::SVertexSizeCache::Report(bool force)
++{
++    if (GetCurrentThreadId() != owner || (!force && ++frames % 300 != 0))
++        return;
++
++    // Count shadow hits separately from descriptor reads actually avoided.
++    WriteDebugEvent(
++        SString("Hyperion render mode=%d disabled=%d hits=%llu misses=%llu compared=%llu mismatch=%llu avoided=%llu failures=%llu invalidations=%llu", mode,
++                disabled.load() ? 1 : 0, hits, misses, comparisons, mismatches, avoided, failures, invalidations));
++}
++
++bool CProxyDirect3DDevice9::SVertexSizeCache::Read(UINT stream, IDirect3DVertexBuffer9* real, UINT& size)
++{
++    auto&      entry = entries[stream];
++    const bool hit = entry.real == real && entry.size != 0;
++    if (hit)
++    {
++        ++hits;
++        if (mode == 2)
++        {
++            ++avoided;
++            size = entry.size;
++            return true;
++        }
++    }
++    else
++        ++misses;
++
++    // The result of the real GetDesc always wins in shadow mode, including
++    // failures. Never consume an undefined size or publish it after a failure.
++    D3DVERTEXBUFFER_DESC desc{};
++    if (FAILED(real->GetDesc(&desc)))
++    {
++        ++failures;
++        entry = {};
++        return false;
++    }
++    size = desc.Size;
++    if (hit)
++    {
++        ++comparisons;
++        if (entry.size != size)
++        {
++            ++mismatches;
++            disabled.store(true, std::memory_order_release);
++            Report(true);
++            return true;
++        }
++    }
++    if (entry.real == real)
++        entry.size = size;
++    return true;
++}
++
+ HRESULT CProxyDirect3DDevice9::SetStreamSource(UINT StreamNumber, IDirect3DVertexBuffer9* pStreamData, UINT OffsetInBytes, UINT Stride)
+ {
+-    if (StreamNumber < NUMELMS(DeviceState.VertexStreams) && ShouldUpdateDeviceStateCache())
++    static_assert(NUMELMS(DeviceState.VertexStreams) == NUMELMS(m_vertexSizeCache.entries), "Vertex stream cache size");
++    const bool track = StreamNumber < NUMELMS(DeviceState.VertexStreams) && ShouldUpdateDeviceStateCache();
++    auto*      cache = DeviceState.pVertexSizeCache;
++    auto*      entry = cache && cache->CheckOwner() && StreamNumber < NUMELMS(cache->entries) ? &cache->entries[StreamNumber] : nullptr;
++
++    // Invalidate before ReplaceInterface can drop the last reference. Suppressed
++    // updates and failed bindings are never a basis for a new cache entry.
++    if (entry && (!track || DeviceState.VertexStreams[StreamNumber].StreamData != pStreamData))
++        *entry = {};
++    if (track)
+     {
+         // Avoid validation overhead since vertex buffers come from D3D9 driver
+         if (DeviceState.VertexStreams[StreamNumber].StreamData != pStreamData)
+@@ -1833,7 +1936,16 @@
+         DeviceState.VertexStreams[StreamNumber].StreamOffset = OffsetInBytes;
+         DeviceState.VertexStreams[StreamNumber].StreamStride = Stride;
+     }
+-    return m_pDevice->SetStreamSource(StreamNumber, CDirect3DEvents9::GetRealVertexBuffer(pStreamData), OffsetInBytes, Stride);
++    auto*         real = CDirect3DEvents9::GetRealVertexBuffer(pStreamData);
++    const HRESULT hr = m_pDevice->SetStreamSource(StreamNumber, real, OffsetInBytes, Stride);
++    if (entry)
++    {
++        if (!track || FAILED(hr) || !real || DeviceState.VertexStreams[StreamNumber].StreamData != pStreamData)
++            *entry = {};
++        else if (entry->real != real)
++            *entry = {real, 0};
++    }
++    return hr;
+ }
+ 
+ HRESULT CProxyDirect3DDevice9::GetStreamSource(UINT StreamNumber, IDirect3DVertexBuffer9** ppStreamData, UINT* pOffsetInBytes, UINT* pStride)
+@@ -1940,6 +2052,8 @@
+ 
+ void CProxyDirect3DDevice9::ReleaseCachedResources()
+ {
++    if (DeviceState.pVertexSizeCache)
++        m_vertexSizeCache.Invalidate();
+     for (uint i = 0; i < NUMELMS(DeviceState.TextureState); ++i)
+     {
+         ReleaseInterface(DeviceState.TextureState[i].Texture, 8799, "ReleaseCachedResources Texture");
+diff --git a/Client/core/DXHook/CProxyDirect3DDevice9.h b/Client/core/DXHook/CProxyDirect3DDevice9.h
+--- a/Client/core/DXHook/CProxyDirect3DDevice9.h
++++ b/Client/core/DXHook/CProxyDirect3DDevice9.h
+@@ -503,6 +503,32 @@
+         SResourceMemory Effect;
+     };
+ 
++    // A binding in VertexStreams already holds the lifetime reference. Keep no
++    // extra COM references that would block a default-pool reset. The device
++    // state is zeroed as POD, so the owner-only counters and atomic gate live
++    // in the proxy itself, not in a copied or zeroed snapshot.
++    struct SVertexSizeCache
++    {
++        struct SEntry
++        {
++            IDirect3DVertexBuffer9* real = nullptr;
++            UINT                    size = 0;
++        };
++
++        bool CheckOwner();
++        void Invalidate();
++        void Report(bool force);
++        bool Read(UINT stream, IDirect3DVertexBuffer9* real, UINT& size);
++
++        SEntry            entries[16]{};
++        IDirect3DDevice9* device = nullptr;
++        DWORD             owner = 0;
++        int               mode = 0;
++        std::atomic<bool> disabled{false};
++        uint              frames = 0;
++        uint64_t          hits = 0, misses = 0, comparisons = 0, mismatches = 0, avoided = 0, failures = 0, invalidations = 0;
++    };
++
+     struct SStreamSourceState
+     {
+         IDirect3DVertexBuffer9* StreamData;
+@@ -552,6 +578,7 @@
+         SMemoryState                 MemoryState;
+         SCallState                   CallState;
+         SStreamSourceState           VertexStreams[16];
++        SVertexSizeCache*            pVertexSizeCache;
+         SMainSceneState              MainSceneState;
+         SCreationState               CreationState;
+         SFrameStats                  FrameStats;
+@@ -560,6 +587,10 @@
+     SD3DDeviceState                                             DeviceState;
+     std::map<IDirect3DVertexDeclaration9*, SD3DVertexDeclState> m_VertexDeclMap;
+ 
++private:
++    SVertexSizeCache m_vertexSizeCache;
++
++public:
+     // Debugging
+     void SetCallType(SCallState::eD3DCallType callType, std::initializer_list<int> args = {});
+ };

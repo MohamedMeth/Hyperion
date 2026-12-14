@@ -1,0 +1,28 @@
+cmake_minimum_required(VERSION 3.20)
+project(hyperion_runtime LANGUAGES CXX)
+
+find_package(Threads REQUIRED)
+
+add_library(hyperion_runtime STATIC src/scheduler.cpp)
+if(WIN32)
+    target_sources(hyperion_runtime PRIVATE src/cpu_topology.cpp)
+endif()
+target_compile_features(hyperion_runtime PUBLIC cxx_std_20)
+target_include_directories(hyperion_runtime PUBLIC include)
+target_link_libraries(hyperion_runtime PUBLIC Threads::Threads)
+set_target_properties(hyperion_runtime PROPERTIES CXX_EXTENSIONS OFF)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(hyperion_runtime_tests tests/scheduler_tests.cpp)
+    target_link_libraries(hyperion_runtime_tests PRIVATE hyperion_runtime)
+    add_test(NAME hyperion_runtime_tests COMMAND hyperion_runtime_tests)
+    set_tests_properties(hyperion_runtime_tests PROPERTIES TIMEOUT 15)
+    if(WIN32)
+        add_executable(hyperion_private_checksum_tests
+            ../mta/private_checksum_tests.cpp ../mta/private_mta_bridge.cpp)
+        target_link_libraries(hyperion_private_checksum_tests PRIVATE hyperion_runtime)
+        add_test(NAME hyperion_private_checksum_tests COMMAND hyperion_private_checksum_tests)
+        set_tests_properties(hyperion_private_checksum_tests PROPERTIES TIMEOUT 15)
+    endif()
+endif()

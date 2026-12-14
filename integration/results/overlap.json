@@ -1,0 +1,22 @@
+{
+  "bridge-Release-16-observed": {
+    "pulses": 72,
+    "sent": 68,
+    "accepted": 57,
+    "late": 11,
+    "acceptedPulsesWithCallbacks": 57,
+    "distinctCoreOverlap": 56,
+    "controls": 6,
+    "noDispatch": 4
+  },
+  "bridge-Release-observed": {
+    "pulses": 72,
+    "sent": 66,
+    "accepted": 62,
+    "late": 4,
+    "acceptedPulsesWithCallbacks": 62,
+    "distinctCoreOverlap": 59,
+    "controls": 6,
+    "noDispatch": 6
+  }
+}

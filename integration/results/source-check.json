@@ -1,0 +1,15 @@
+{
+  "originalSnapshotFilesChecked": 9160,
+  "differences": [],
+  "objects": {
+    "64cb8b3a/CClientManager.obj": "2e4d3467e64e67592bfdffe914c5e0e2389172b1d2190219e2bd53bbee953298",
+    "64cb8b3a/CClientStreamer.obj": "6ea10c32738c70d869351fe82fcfe6fa2bca0f70f2b74bc69af6892a9117b676",
+    "dbd06997/CClientManager.obj": "09fd0177b8ac1509f938b550d781632f553111a2af70e5e6f098d022ed79962f",
+    "dbd06997/CClientStreamer.obj": "b7ddf3d9bdd925fad5fae2d1c199e5aa7ef631943c3f66f9ad530237686502a4"
+  },
+  "warnings": {
+    "64cb8b3a": 4,
+    "dbd06997": 6
+  },
+  "frozen": "0b69d1d014bc38af81245dd2063692c3c37251ed914ba70825557a6a9db423cb"
+}

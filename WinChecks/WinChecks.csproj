@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Version>0.8.1</Version>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Hyperion.Monitor/ProcessorPlacement*.cs;../Hyperion.Monitor/PriorityRecovery.cs;../Hyperion.Monitor/WindowsPowerRecovery.cs;../Hyperion.Monitor/HybridExecutionEngine.cs;../Hyperion.Monitor/CpuSetTopology.cs" />
+  </ItemGroup>
+</Project>

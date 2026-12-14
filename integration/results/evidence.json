@@ -1,0 +1,1050 @@
+{
+  "bridge-Release-16-observed": {
+    "direct": {
+      "pulses": 12,
+      "sent": 5,
+      "accepted": 2,
+      "late": 3,
+      "acceptedPulsesWithCallbacks": 2,
+      "ownerTid": 25584,
+      "lastWorkerTid": 10100,
+      "physicalOverlap": 2
+    },
+    "ipc": {
+      "pid": 22724,
+      "tid": 25584,
+      "host": 19556,
+      "hostTid": 28032,
+      "helperTid": 0,
+      "hostSubmitted": 1,
+      "hostAccepted": 0,
+      "validationTid": 23600,
+      "callbackTid": 25584,
+      "testPolls": 3,
+      "applied": 8192,
+      "callbacks": 6,
+      "qpcHz": 10000000,
+      "sent": 126689437345,
+      "start": 126689437740,
+      "finish": 126689460342,
+      "received": 126689479367,
+      "validated": 126689640424,
+      "delivered": 126689641048
+    }
+  },
+  "bridge-Release-16": {
+    "direct": {
+      "pulses": 12,
+      "sent": 9,
+      "accepted": 7,
+      "late": 2,
+      "acceptedPulsesWithCallbacks": 7,
+      "ownerTid": 23600,
+      "lastWorkerTid": 24620,
+      "physicalOverlap": null
+    },
+    "ipc": {
+      "pid": 19556,
+      "tid": 23600,
+      "host": 25524,
+      "hostTid": 21228,
+      "helperTid": 25656,
+      "hostSubmitted": 1,
+      "hostAccepted": 1,
+      "validationTid": 25584,
+      "callbackTid": 23600,
+      "testPolls": 3,
+      "applied": 8192,
+      "callbacks": 6,
+      "qpcHz": 10000000,
+      "sent": 126507981869,
+      "start": 126507982085,
+      "finish": 126507993229,
+      "received": 126508003939,
+      "validated": 126508004848,
+      "delivered": 126508154677
+    },
+    "decisions": [
+      {
+        "n": 256,
+        "motion": 0,
+        "stock": {
+          "medianCycles": 18278.0,
+          "medianUs": 6.6,
+          "p95Us": 7.0,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 12633.0,
+          "medianUs": 4.5,
+          "p95Us": 4.7,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 12634.0,
+          "medianUs": 4.5,
+          "p95Us": 4.6,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "routed": {
+          "medianCycles": 12633.5,
+          "medianUs": 4.45,
+          "p95Us": 4.7,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "deltaVsStock": -30.9,
+        "deltaVsSerial": 0.0
+      },
+      {
+        "n": 256,
+        "motion": 1,
+        "stock": {
+          "medianCycles": 38035.5,
+          "medianUs": 14.2,
+          "p95Us": 19.2,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 35884.5,
+          "medianUs": 13.2,
+          "p95Us": 17.7,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 34540.5,
+          "medianUs": 12.65,
+          "p95Us": 17.1,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "routed": {
+          "medianCycles": 31718.0,
+          "medianUs": 11.9,
+          "p95Us": 18.3,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "deltaVsStock": -16.6,
+        "deltaVsSerial": -11.6
+      },
+      {
+        "n": 256,
+        "motion": 2,
+        "stock": {
+          "medianCycles": 43680.0,
+          "medianUs": 16.25,
+          "p95Us": 21.3,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 35616.5,
+          "medianUs": 13.15,
+          "p95Us": 18.3,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 33869.0,
+          "medianUs": 12.55,
+          "p95Us": 17.2,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "routed": {
+          "medianCycles": 32121.5,
+          "medianUs": 12.0,
+          "p95Us": 18.3,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "deltaVsStock": -26.5,
+        "deltaVsSerial": -9.8
+      },
+      {
+        "n": 256,
+        "motion": 3,
+        "stock": {
+          "medianCycles": 31449.5,
+          "medianUs": 11.4,
+          "p95Us": 12.0,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 29031.0,
+          "medianUs": 10.6,
+          "p95Us": 11.5,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 29030.5,
+          "medianUs": 10.65,
+          "p95Us": 12.0,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "routed": {
+          "medianCycles": 28761.0,
+          "medianUs": 10.55,
+          "p95Us": 11.3,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "deltaVsStock": -8.5,
+        "deltaVsSerial": -0.9
+      },
+      {
+        "n": 4096,
+        "motion": 0,
+        "stock": {
+          "medianCycles": 408978.5,
+          "medianUs": 152.1,
+          "p95Us": 243.0,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 355622.5,
+          "medianUs": 131.85,
+          "p95Us": 213.1,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 354547.0,
+          "medianUs": 132.2,
+          "p95Us": 209.2,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "routed": {
+          "medianCycles": 346618.0,
+          "medianUs": 128.55,
+          "p95Us": 207.9,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "deltaVsStock": -15.2,
+        "deltaVsSerial": -2.5
+      },
+      {
+        "n": 4096,
+        "motion": 1,
+        "stock": {
+          "medianCycles": 435187.0,
+          "medianUs": 163.25,
+          "p95Us": 208.6,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 726298.0,
+          "medianUs": 270.4,
+          "p95Us": 318.9,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 723878.5,
+          "medianUs": 269.45,
+          "p95Us": 306.9,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "routed": {
+          "medianCycles": 449433.5,
+          "medianUs": 166.85,
+          "p95Us": 218.5,
+          "sent": 1,
+          "used": 1,
+          "late": 0
+        },
+        "deltaVsStock": 3.3,
+        "deltaVsSerial": -38.1
+      },
+      {
+        "n": 4096,
+        "motion": 2,
+        "stock": {
+          "medianCycles": 958002.5,
+          "medianUs": 359.6,
+          "p95Us": 593.0,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 785164.5,
+          "medianUs": 292.45,
+          "p95Us": 427.1,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 757613.0,
+          "medianUs": 282.65,
+          "p95Us": 460.9,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "routed": {
+          "medianCycles": 964723.0,
+          "medianUs": 360.5,
+          "p95Us": 587.5,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "deltaVsStock": 0.7,
+        "deltaVsSerial": 22.9
+      },
+      {
+        "n": 4096,
+        "motion": 3,
+        "stock": {
+          "medianCycles": 753043.0,
+          "medianUs": 280.15,
+          "p95Us": 330.9,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 696461.0,
+          "medianUs": 258.95,
+          "p95Us": 324.7,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 698341.5,
+          "medianUs": 259.5,
+          "p95Us": 330.8,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "routed": {
+          "medianCycles": 694176.0,
+          "medianUs": 258.05,
+          "p95Us": 325.0,
+          "sent": 4,
+          "used": 2,
+          "late": 2
+        },
+        "deltaVsStock": -7.8,
+        "deltaVsSerial": -0.3
+      },
+      {
+        "n": 8192,
+        "motion": 0,
+        "stock": {
+          "medianCycles": 1035553.0,
+          "medianUs": 386.95,
+          "p95Us": 520.3,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 949132.0,
+          "medianUs": 353.3,
+          "p95Us": 532.4,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 899404.5,
+          "medianUs": 335.45,
+          "p95Us": 510.7,
+          "sent": 37,
+          "used": 34,
+          "late": 3
+        },
+        "routed": {
+          "medianCycles": 931929.0,
+          "medianUs": 347.15,
+          "p95Us": 436.8,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "deltaVsStock": -10.0,
+        "deltaVsSerial": -1.8
+      },
+      {
+        "n": 8192,
+        "motion": 1,
+        "stock": {
+          "medianCycles": 1026143.5,
+          "medianUs": 389.7,
+          "p95Us": 475.0,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 1498559.5,
+          "medianUs": 558.85,
+          "p95Us": 657.1,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 1163636.0,
+          "medianUs": 451.6,
+          "p95Us": 540.9,
+          "sent": 48,
+          "used": 46,
+          "late": 2
+        },
+        "routed": {
+          "medianCycles": 1031519.5,
+          "medianUs": 383.4,
+          "p95Us": 503.0,
+          "sent": 4,
+          "used": 4,
+          "late": 0
+        },
+        "deltaVsStock": 0.5,
+        "deltaVsSerial": -31.2
+      },
+      {
+        "n": 8192,
+        "motion": 2,
+        "stock": {
+          "medianCycles": 2270554.0,
+          "medianUs": 855.55,
+          "p95Us": 1037.3,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 1794912.0,
+          "medianUs": 673.65,
+          "p95Us": 830.6,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 1356231.0,
+          "medianUs": 510.45,
+          "p95Us": 692.4,
+          "sent": 48,
+          "used": 47,
+          "late": 1
+        },
+        "routed": {
+          "medianCycles": 2312621.5,
+          "medianUs": 872.95,
+          "p95Us": 1051.8,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "deltaVsStock": 1.9,
+        "deltaVsSerial": 28.8
+      },
+      {
+        "n": 8192,
+        "motion": 3,
+        "stock": {
+          "medianCycles": 1007328.0,
+          "medianUs": 376.35,
+          "p95Us": 413.5,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 883009.0,
+          "medianUs": 329.15,
+          "p95Us": 415.4,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 949536.5,
+          "medianUs": 354.35,
+          "p95Us": 388.2,
+          "sent": 48,
+          "used": 42,
+          "late": 6
+        },
+        "routed": {
+          "medianCycles": 863385.5,
+          "medianUs": 321.9,
+          "p95Us": 410.4,
+          "sent": 12,
+          "used": 9,
+          "late": 3
+        },
+        "deltaVsStock": -14.3,
+        "deltaVsSerial": -2.2
+      }
+    ]
+  },
+  "bridge-Release-observed": {
+    "direct": {
+      "pulses": 12,
+      "sent": 12,
+      "accepted": 12,
+      "late": 0,
+      "acceptedPulsesWithCallbacks": 12,
+      "ownerTid": 28116,
+      "lastWorkerTid": 7500,
+      "physicalOverlap": 11
+    },
+    "ipc": {
+      "pid": 27448,
+      "tid": 28116,
+      "host": 4872,
+      "hostTid": 24852,
+      "helperTid": 8920,
+      "hostSubmitted": 1,
+      "hostAccepted": 1,
+      "validationTid": 23832,
+      "callbackTid": 28116,
+      "testPolls": 3,
+      "applied": 8192,
+      "callbacks": 6,
+      "qpcHz": 10000000,
+      "sent": 127031474655,
+      "start": 127031474818,
+      "finish": 127031492359,
+      "received": 127031642121,
+      "validated": 127031644370,
+      "delivered": 127031803294
+    }
+  },
+  "bridge-Release": {
+    "direct": {
+      "pulses": 12,
+      "sent": 6,
+      "accepted": 4,
+      "late": 2,
+      "acceptedPulsesWithCallbacks": 4,
+      "ownerTid": 25684,
+      "lastWorkerTid": 25356,
+      "physicalOverlap": null
+    },
+    "ipc": {
+      "pid": 5040,
+      "tid": 25684,
+      "host": 26568,
+      "hostTid": 11964,
+      "helperTid": 22788,
+      "hostSubmitted": 1,
+      "hostAccepted": 1,
+      "validationTid": 17352,
+      "callbackTid": 25684,
+      "testPolls": 4,
+      "applied": 8192,
+      "callbacks": 6,
+      "qpcHz": 10000000,
+      "sent": 126887291376,
+      "start": 126887291520,
+      "finish": 126887311565,
+      "received": 126887387586,
+      "validated": 126887543980,
+      "delivered": 126887704806
+    },
+    "decisions": [
+      {
+        "n": 256,
+        "motion": 0,
+        "stock": {
+          "medianCycles": 20160.0,
+          "medianUs": 7.3,
+          "p95Us": 8.8,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 13978.5,
+          "medianUs": 5.0,
+          "p95Us": 5.7,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 14246.0,
+          "medianUs": 5.1,
+          "p95Us": 5.7,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "routed": {
+          "medianCycles": 14246.0,
+          "medianUs": 5.0,
+          "p95Us": 5.8,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "deltaVsStock": -29.3,
+        "deltaVsSerial": 1.9
+      },
+      {
+        "n": 256,
+        "motion": 1,
+        "stock": {
+          "medianCycles": 60749.0,
+          "medianUs": 22.45,
+          "p95Us": 52.2,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 56044.0,
+          "medianUs": 20.7,
+          "p95Us": 44.3,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 53356.5,
+          "medianUs": 19.9,
+          "p95Us": 42.2,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "routed": {
+          "medianCycles": 48385.0,
+          "medianUs": 17.85,
+          "p95Us": 39.4,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "deltaVsStock": -20.4,
+        "deltaVsSerial": -13.7
+      },
+      {
+        "n": 256,
+        "motion": 2,
+        "stock": {
+          "medianCycles": 63168.5,
+          "medianUs": 23.4,
+          "p95Us": 50.1,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 41663.5,
+          "medianUs": 15.15,
+          "p95Us": 43.0,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 37632.0,
+          "medianUs": 13.65,
+          "p95Us": 32.2,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "routed": {
+          "medianCycles": 38035.5,
+          "medianUs": 13.95,
+          "p95Us": 33.6,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "deltaVsStock": -39.8,
+        "deltaVsSerial": -8.7
+      },
+      {
+        "n": 256,
+        "motion": 3,
+        "stock": {
+          "medianCycles": 32390.5,
+          "medianUs": 11.8,
+          "p95Us": 15.6,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 30643.0,
+          "medianUs": 11.15,
+          "p95Us": 15.1,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 31449.0,
+          "medianUs": 11.45,
+          "p95Us": 16.2,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "routed": {
+          "medianCycles": 30106.0,
+          "medianUs": 10.95,
+          "p95Us": 14.8,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "deltaVsStock": -7.1,
+        "deltaVsSerial": -1.8
+      },
+      {
+        "n": 4096,
+        "motion": 0,
+        "stock": {
+          "medianCycles": 387475.0,
+          "medianUs": 144.4,
+          "p95Us": 154.9,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 354547.5,
+          "medianUs": 132.0,
+          "p95Us": 137.2,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 351859.5,
+          "medianUs": 131.0,
+          "p95Us": 135.5,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "routed": {
+          "medianCycles": 345274.0,
+          "medianUs": 128.45,
+          "p95Us": 135.4,
+          "sent": 2,
+          "used": 0,
+          "late": 2
+        },
+        "deltaVsStock": -10.9,
+        "deltaVsSerial": -2.6
+      },
+      {
+        "n": 4096,
+        "motion": 1,
+        "stock": {
+          "medianCycles": 419193.5,
+          "medianUs": 158.2,
+          "p95Us": 217.4,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 701030.5,
+          "medianUs": 260.85,
+          "p95Us": 321.5,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 527789.5,
+          "medianUs": 196.7,
+          "p95Us": 250.0,
+          "sent": 48,
+          "used": 47,
+          "late": 1
+        },
+        "routed": {
+          "medianCycles": 443519.0,
+          "medianUs": 166.3,
+          "p95Us": 219.2,
+          "sent": 1,
+          "used": 1,
+          "late": 0
+        },
+        "deltaVsStock": 5.8,
+        "deltaVsSerial": -36.7
+      },
+      {
+        "n": 4096,
+        "motion": 2,
+        "stock": {
+          "medianCycles": 948999.5,
+          "medianUs": 353.2,
+          "p95Us": 394.7,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 767155.0,
+          "medianUs": 285.8,
+          "p95Us": 332.7,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 579130.0,
+          "medianUs": 215.55,
+          "p95Us": 264.0,
+          "sent": 48,
+          "used": 48,
+          "late": 0
+        },
+        "routed": {
+          "medianCycles": 950342.0,
+          "medianUs": 353.5,
+          "p95Us": 398.1,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "deltaVsStock": 0.1,
+        "deltaVsSerial": 23.9
+      },
+      {
+        "n": 4096,
+        "motion": 3,
+        "stock": {
+          "medianCycles": 488946.5,
+          "medianUs": 181.9,
+          "p95Us": 188.2,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 445133.0,
+          "medianUs": 165.6,
+          "p95Us": 205.5,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 462604.5,
+          "medianUs": 172.8,
+          "p95Us": 206.2,
+          "sent": 29,
+          "used": 23,
+          "late": 6
+        },
+        "routed": {
+          "medianCycles": 441504.0,
+          "medianUs": 164.25,
+          "p95Us": 200.8,
+          "sent": 7,
+          "used": 4,
+          "late": 3
+        },
+        "deltaVsStock": -9.7,
+        "deltaVsSerial": -0.8
+      },
+      {
+        "n": 8192,
+        "motion": 0,
+        "stock": {
+          "medianCycles": 991469.0,
+          "medianUs": 369.25,
+          "p95Us": 384.7,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 888518.5,
+          "medianUs": 330.6,
+          "p95Us": 341.2,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 832338.5,
+          "medianUs": 310.15,
+          "p95Us": 317.8,
+          "sent": 48,
+          "used": 48,
+          "late": 0
+        },
+        "routed": {
+          "medianCycles": 818496.5,
+          "medianUs": 305.05,
+          "p95Us": 310.8,
+          "sent": 48,
+          "used": 48,
+          "late": 0
+        },
+        "deltaVsStock": -17.4,
+        "deltaVsSerial": -7.9
+      },
+      {
+        "n": 8192,
+        "motion": 1,
+        "stock": {
+          "medianCycles": 1023052.5,
+          "medianUs": 380.95,
+          "p95Us": 475.2,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 1511731.0,
+          "medianUs": 563.0,
+          "p95Us": 650.6,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 1131916.5,
+          "medianUs": 423.5,
+          "p95Us": 527.8,
+          "sent": 48,
+          "used": 48,
+          "late": 0
+        },
+        "routed": {
+          "medianCycles": 1046304.0,
+          "medianUs": 388.85,
+          "p95Us": 494.3,
+          "sent": 4,
+          "used": 4,
+          "late": 0
+        },
+        "deltaVsStock": 2.3,
+        "deltaVsSerial": -30.8
+      },
+      {
+        "n": 8192,
+        "motion": 2,
+        "stock": {
+          "medianCycles": 2220019.0,
+          "medianUs": 829.6,
+          "p95Us": 924.4,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 1725025.0,
+          "medianUs": 644.2,
+          "p95Us": 759.4,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 1299648.5,
+          "medianUs": 484.3,
+          "p95Us": 600.7,
+          "sent": 48,
+          "used": 48,
+          "late": 0
+        },
+        "routed": {
+          "medianCycles": 2236147.0,
+          "medianUs": 833.2,
+          "p95Us": 915.5,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "deltaVsStock": 0.7,
+        "deltaVsSerial": 29.6
+      },
+      {
+        "n": 8192,
+        "motion": 3,
+        "stock": {
+          "medianCycles": 1005447.0,
+          "medianUs": 374.9,
+          "p95Us": 388.4,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "serial": {
+          "medianCycles": 884620.5,
+          "medianUs": 329.55,
+          "p95Us": 402.0,
+          "sent": 0,
+          "used": 0,
+          "late": 0
+        },
+        "adaptive": {
+          "medianCycles": 943757.0,
+          "medianUs": 351.9,
+          "p95Us": 373.8,
+          "sent": 48,
+          "used": 45,
+          "late": 3
+        },
+        "routed": {
+          "medianCycles": 927091.0,
+          "medianUs": 345.1,
+          "p95Us": 373.6,
+          "sent": 48,
+          "used": 46,
+          "late": 2
+        },
+        "deltaVsStock": -7.8,
+        "deltaVsSerial": 4.8
+      }
+    ]
+  }
+}

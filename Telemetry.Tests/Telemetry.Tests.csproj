@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWPF>true</UseWPF>
+    <Version>0.8.1</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Hyperion.Desktop/LiveFrames.cs;../Hyperion.Desktop/GpuEngineSampler.cs;../Hyperion.Desktop/LogicalCpuSampler.cs;../Hyperion.Desktop/BenchmarkHistory.cs;../Hyperion.Desktop/SessionTelemetry*.cs;../Hyperion.Monitor/ProcessSampler.cs;../Hyperion.Monitor/PresentMonReport.cs"/>
+  </ItemGroup>
+</Project>

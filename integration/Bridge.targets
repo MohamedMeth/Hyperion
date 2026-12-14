@@ -1,0 +1,11 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- v143 lacks the newer stdcpp23 project value. This affects only this local build invocation. -->
+  <ItemDefinitionGroup Condition="'$(PlatformToolset)'=='v143'">
+    <ClCompile><LanguageStandard>stdcpplatest</LanguageStandard><ProcessorNumber>4</ProcessorNumber></ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)'=='Tests_Client' and '$(TestBridge)'=='true'">
+    <ClCompile Include="$(MSBuildThisFileDirectory)src\BridgeTests.cpp"/>
+    <ClCompile Include="$(MSBuildThisFileDirectory)src\RestreamTests.cpp"/>
+  </ItemGroup>
+</Project>
+

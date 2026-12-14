@@ -1,0 +1,678 @@
+{
+  "bridge-Release-16": [
+    {
+      "n": 256,
+      "motion": 0,
+      "stock": {
+        "medianCycles": 19084.5,
+        "medianUs": 6.9,
+        "p95Us": 20.2,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          19488.0,
+          18548.0,
+          18681.0,
+          18816.0,
+          54701.0,
+          19084.5
+        ]
+      },
+      "serial": {
+        "medianCycles": 13440.0,
+        "medianUs": 4.7,
+        "p95Us": 14.1,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          13440.5,
+          13171.0,
+          13171.0,
+          12902.0,
+          38169.5,
+          13440.0
+        ]
+      },
+      "adaptive": {
+        "medianCycles": 13172.0,
+        "medianUs": 4.7,
+        "p95Us": 14.1,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          13709.0,
+          12903.0,
+          13171.0,
+          12902.0,
+          38572.0,
+          13171.0
+        ]
+      },
+      "stockDeltaPercent": -31.0,
+      "stockRunsLower": 6,
+      "serialDeltaPercent": -2.0,
+      "serialRunsLower": 2
+    },
+    {
+      "n": 256,
+      "motion": 1,
+      "stock": {
+        "medianCycles": 47040.0,
+        "medianUs": 17.4,
+        "p95Us": 55.2,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          106713.0,
+          38707.0,
+          42873.5,
+          78758.5,
+          38572.5,
+          43948.5
+        ]
+      },
+      "serial": {
+        "medianCycles": 46234.0,
+        "medianUs": 17.1,
+        "p95Us": 46.6,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          106042.0,
+          37094.5,
+          38707.0,
+          82925.5,
+          39110.5,
+          44083.5
+        ]
+      },
+      "adaptive": {
+        "medianCycles": 41261.0,
+        "medianUs": 15.15,
+        "p95Us": 43.5,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          87763.0,
+          35750.0,
+          36961.0,
+          77145.5,
+          35616.0,
+          39514.5
+        ]
+      },
+      "stockDeltaPercent": -12.3,
+      "stockRunsLower": 6,
+      "serialDeltaPercent": -10.8,
+      "serialRunsLower": 6
+    },
+    {
+      "n": 4096,
+      "motion": 0,
+      "stock": {
+        "medianCycles": 394329.5,
+        "medianUs": 146.9,
+        "p95Us": 269.2,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          400377.5,
+          392581.5,
+          396075.5,
+          403603.5,
+          386400.5,
+          393389.0
+        ]
+      },
+      "serial": {
+        "medianCycles": 344063.0,
+        "medianUs": 128.3,
+        "p95Us": 242.3,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          343391.5,
+          341107.0,
+          362477.5,
+          352263.0,
+          338553.5,
+          338689.0
+        ]
+      },
+      "adaptive": {
+        "medianCycles": 339763.0,
+        "medianUs": 126.3,
+        "p95Us": 231.8,
+        "sent": 7,
+        "used": 4,
+        "late": 3,
+        "byRunCycles": [
+          343391.5,
+          339897.0,
+          340435.5,
+          347154.0,
+          336403.5,
+          333984.5
+        ]
+      },
+      "stockDeltaPercent": -13.8,
+      "stockRunsLower": 6,
+      "serialDeltaPercent": -1.2,
+      "serialRunsLower": 5
+    },
+    {
+      "n": 4096,
+      "motion": 1,
+      "stock": {
+        "medianCycles": 420403.5,
+        "medianUs": 156.7,
+        "p95Us": 210.4,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          417447.5,
+          418790.5,
+          422150.0,
+          417983.5,
+          422418.5,
+          420269.5
+        ]
+      },
+      "serial": {
+        "medianCycles": 677915.0,
+        "medianUs": 252.65,
+        "p95Us": 308.7,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          674017.0,
+          674956.5,
+          716890.0,
+          669983.5,
+          677108.0,
+          668639.5
+        ]
+      },
+      "adaptive": {
+        "medianCycles": 659770.0,
+        "medianUs": 246.2,
+        "p95Us": 295.5,
+        "sent": 48,
+        "used": 40,
+        "late": 8,
+        "byRunCycles": [
+          669311.0,
+          665549.0,
+          523757.0,
+          670253.0,
+          673210.0,
+          669850.0
+        ]
+      },
+      "stockDeltaPercent": 56.9,
+      "stockRunsLower": 0,
+      "serialDeltaPercent": -2.7,
+      "serialRunsLower": 4
+    },
+    {
+      "n": 8192,
+      "motion": 0,
+      "stock": {
+        "medianCycles": 997652.0,
+        "medianUs": 372.55,
+        "p95Us": 485.0,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          994157.0,
+          979775.5,
+          1271155.5,
+          989722.5,
+          1017273.5,
+          998323.5
+        ]
+      },
+      "serial": {
+        "medianCycles": 873063.0,
+        "medianUs": 324.95,
+        "p95Us": 377.2,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          878572.5,
+          856666.0,
+          980581.5,
+          864461.5,
+          887711.5,
+          871449.5
+        ]
+      },
+      "adaptive": {
+        "medianCycles": 857471.5,
+        "medianUs": 319.75,
+        "p95Us": 419.7,
+        "sent": 129,
+        "used": 119,
+        "late": 10,
+        "byRunCycles": [
+          875212.0,
+          850885.5,
+          1113100.5,
+          866880.0,
+          852096.0,
+          821720.5
+        ]
+      },
+      "stockDeltaPercent": -14.1,
+      "stockRunsLower": 6,
+      "serialDeltaPercent": -1.8,
+      "serialRunsLower": 4
+    },
+    {
+      "n": 8192,
+      "motion": 1,
+      "stock": {
+        "medianCycles": 1062567.0,
+        "medianUs": 396.5,
+        "p95Us": 489.5,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          1074796.5,
+          1066061.0,
+          1068882.0,
+          1037971.5,
+          1028967.0,
+          1075065.5
+        ]
+      },
+      "serial": {
+        "medianCycles": 1463885.0,
+        "medianUs": 545.55,
+        "p95Us": 649.2,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          1487807.0,
+          1465631.5,
+          1462003.0,
+          1449503.0,
+          1444666.5,
+          1500172.5
+        ]
+      },
+      "adaptive": {
+        "medianCycles": 1127482.5,
+        "medianUs": 420.55,
+        "p95Us": 526.2,
+        "sent": 288,
+        "used": 284,
+        "late": 4,
+        "byRunCycles": [
+          1156914.5,
+          1135949.0,
+          1108128.5,
+          1100064.0,
+          1098585.0,
+          1158394.0
+        ]
+      },
+      "stockDeltaPercent": 6.1,
+      "stockRunsLower": 0,
+      "serialDeltaPercent": -23.0,
+      "serialRunsLower": 6
+    }
+  ],
+  "bridge-Release": [
+    {
+      "n": 256,
+      "motion": 0,
+      "stock": {
+        "medianCycles": 18010.0,
+        "medianUs": 6.5,
+        "p95Us": 19.0,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          49459.0,
+          17740.0,
+          18547.0,
+          17741.0,
+          18279.0,
+          17472.0
+        ]
+      },
+      "serial": {
+        "medianCycles": 12902.0,
+        "medianUs": 4.5,
+        "p95Us": 13.2,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          34003.0,
+          12633.0,
+          12902.0,
+          12633.0,
+          12903.0,
+          12365.0
+        ]
+      },
+      "adaptive": {
+        "medianCycles": 12902.0,
+        "medianUs": 4.5,
+        "p95Us": 13.6,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          34406.5,
+          12633.0,
+          12903.0,
+          12633.0,
+          13037.0,
+          12364.0
+        ]
+      },
+      "stockDeltaPercent": -28.4,
+      "stockRunsLower": 6,
+      "serialDeltaPercent": 0.0,
+      "serialRunsLower": 1
+    },
+    {
+      "n": 256,
+      "motion": 1,
+      "stock": {
+        "medianCycles": 44889.0,
+        "medianUs": 16.55,
+        "p95Us": 51.9,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          69350.5,
+          37228.5,
+          38035.0,
+          34272.0,
+          106042.5,
+          35213.0
+        ]
+      },
+      "serial": {
+        "medianCycles": 46502.5,
+        "medianUs": 17.2,
+        "p95Us": 55.3,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          75263.5,
+          36556.0,
+          36422.0,
+          34137.5,
+          108461.5,
+          34944.5
+        ]
+      },
+      "adaptive": {
+        "medianCycles": 38035.0,
+        "medianUs": 14.1,
+        "p95Us": 42.1,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          63167.5,
+          36019.5,
+          35750.5,
+          34003.0,
+          84269.0,
+          34944.0
+        ]
+      },
+      "stockDeltaPercent": -15.3,
+      "stockRunsLower": 6,
+      "serialDeltaPercent": -18.2,
+      "serialRunsLower": 6
+    },
+    {
+      "n": 4096,
+      "motion": 0,
+      "stock": {
+        "medianCycles": 383308.5,
+        "medianUs": 142.55,
+        "p95Us": 264.1,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          388012.5,
+          383443.5,
+          383174.5,
+          376992.5,
+          385593.0,
+          380890.0
+        ]
+      },
+      "serial": {
+        "medianCycles": 342585.0,
+        "medianUs": 127.5,
+        "p95Us": 228.1,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          367181.5,
+          340972.0,
+          345542.0,
+          341242.0,
+          340973.5,
+          341645.0
+        ]
+      },
+      "adaptive": {
+        "medianCycles": 341241.0,
+        "medianUs": 126.9,
+        "p95Us": 235.0,
+        "sent": 5,
+        "used": 3,
+        "late": 2,
+        "byRunCycles": [
+          364627.5,
+          339763.5,
+          343795.5,
+          336000.5,
+          343257.0,
+          340973.5
+        ]
+      },
+      "stockDeltaPercent": -11.0,
+      "stockRunsLower": 6,
+      "serialDeltaPercent": -0.4,
+      "serialRunsLower": 5
+    },
+    {
+      "n": 4096,
+      "motion": 1,
+      "stock": {
+        "medianCycles": 426988.5,
+        "medianUs": 159.75,
+        "p95Us": 213.9,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          413817.5,
+          420402.0,
+          447552.0,
+          430214.5,
+          420806.5,
+          417715.5
+        ]
+      },
+      "serial": {
+        "medianCycles": 683423.5,
+        "medianUs": 254.45,
+        "p95Us": 317.5,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          671596.5,
+          670655.5,
+          752236.5,
+          685439.5,
+          670522.0,
+          678854.0
+        ]
+      },
+      "adaptive": {
+        "medianCycles": 662323.0,
+        "medianUs": 247.0,
+        "p95Us": 300.8,
+        "sent": 50,
+        "used": 46,
+        "late": 4,
+        "byRunCycles": [
+          661382.5,
+          664204.0,
+          694848.5,
+          675763.5,
+          666355.5,
+          514482.0
+        ]
+      },
+      "stockDeltaPercent": 55.1,
+      "stockRunsLower": 0,
+      "serialDeltaPercent": -3.1,
+      "serialRunsLower": 6
+    },
+    {
+      "n": 8192,
+      "motion": 0,
+      "stock": {
+        "medianCycles": 982330.5,
+        "medianUs": 366.35,
+        "p95Us": 395.5,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          1014854.5,
+          977625.5,
+          970368.0,
+          979372.5,
+          982061.0,
+          985689.5
+        ]
+      },
+      "serial": {
+        "medianCycles": 872928.0,
+        "medianUs": 325.3,
+        "p95Us": 349.2,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          870509.5,
+          877498.0,
+          874675.0,
+          876019.0,
+          874674.5,
+          866745.5
+        ]
+      },
+      "adaptive": {
+        "medianCycles": 871853.5,
+        "medianUs": 324.5,
+        "p95Us": 391.8,
+        "sent": 82,
+        "used": 70,
+        "late": 12,
+        "byRunCycles": [
+          904781.0,
+          1038375.5,
+          865938.0,
+          863923.0,
+          874810.5,
+          819975.0
+        ]
+      },
+      "stockDeltaPercent": -11.2,
+      "stockRunsLower": 5,
+      "serialDeltaPercent": -0.1,
+      "serialRunsLower": 3
+    },
+    {
+      "n": 8192,
+      "motion": 1,
+      "stock": {
+        "medianCycles": 1067943.0,
+        "medianUs": 399.05,
+        "p95Us": 514.2,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          1152480.0,
+          1040390.0,
+          1040794.5,
+          1074528.0,
+          1050470.5,
+          1051008.5
+        ]
+      },
+      "serial": {
+        "medianCycles": 1509177.0,
+        "medianUs": 562.65,
+        "p95Us": 694.4,
+        "sent": 0,
+        "used": 0,
+        "late": 0,
+        "byRunCycles": [
+          1585652.0,
+          1448564.0,
+          1437139.0,
+          1508371.5,
+          1455284.0,
+          1450579.5
+        ]
+      },
+      "adaptive": {
+        "medianCycles": 1199923.0,
+        "medianUs": 451.2,
+        "p95Us": 605.4,
+        "sent": 254,
+        "used": 250,
+        "late": 4,
+        "byRunCycles": [
+          1199923.0,
+          1116326.5,
+          1101272.5,
+          1132723.5,
+          1101542.5,
+          1400582.5
+        ]
+      },
+      "stockDeltaPercent": 12.4,
+      "stockRunsLower": 0,
+      "serialDeltaPercent": -20.5,
+      "serialRunsLower": 6
+    }
+  ]
+}

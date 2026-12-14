@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.exe binary
+*.msi binary
+*.patch -text
+integration/refs/Streamer16.cpp -text
+integration/frozen/CStreamOrder.h -text
+integration/proposal/CStreamOrder.h -text

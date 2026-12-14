@@ -1,0 +1,38 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Hyperion Desktop" Manufacturer="Hyperion" Version="$(var.Version)" Scope="perUser"
+           UpgradeCode="AF1A083F-8616-4463-BD31-4741B74CA2AC">
+    <MajorUpgrade DowngradeErrorMessage="A newer Hyperion Desktop version is installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="Hyperion.ico" SourceFile="$(var.Payload)\Hyperion.Desktop.exe" />
+    <Property Id="ARPPRODUCTICON" Value="Hyperion.ico" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="UserPrograms" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Hyperion Desktop">
+          <Component Id="DesktopFiles" Guid="27069B3E-60C6-4AAB-B064-46BD0D63F99F">
+            <RegistryValue Root="HKCU" Key="Software\Hyperion\Desktop" Name="Version" Type="string" Value="$(var.Version)" KeyPath="yes" />
+            <File Id="DesktopExe" Source="$(var.Payload)\Hyperion.Desktop.exe" />
+            <File Source="$(var.Payload)\Hyperion.Desktop.dll" />
+            <File Source="$(var.Payload)\Hyperion.Desktop.deps.json" />
+            <File Source="$(var.Payload)\Hyperion.Desktop.runtimeconfig.json" />
+            <File Source="$(var.Payload)\Hyperion.Monitor.dll" />
+            <File Source="$(var.Payload)\PresentMon-2.6.1-x64.exe" />
+            <File Source="$(var.Payload)\PresentMon-LICENSE.txt" />
+            <File Source="$(var.Payload)\LICENSE.txt" />
+            <File Source="$(var.Payload)\USER-GUIDE.md" />
+            <RemoveFolder Id="CleanApplication" On="uninstall" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartEntry" Guid="B63A863C-0145-45CA-8A1F-76B8E0019F17">
+        <Shortcut Id="StartHyperion" Name="Hyperion Desktop" Target="[#DesktopExe]" WorkingDirectory="INSTALLFOLDER" Icon="Hyperion.ico" />
+        <RegistryValue Root="HKCU" Key="Software\Hyperion\Desktop" Name="StartEntry" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <Feature Id="Hyperion" Title="Hyperion Desktop">
+      <ComponentRef Id="DesktopFiles" />
+      <ComponentRef Id="StartEntry" />
+    </Feature>
+  </Package>
+</Wix>

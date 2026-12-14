@@ -1,0 +1,31 @@
+# Client-owned streaming trial for MTA maintainers
+
+## Request
+
+Please review a default-off, client-side stable ordering alternative at the existing element streaming boundary. Build one development client with the appropriate patch, unchanged integrity checks and matching networking dependencies. A maintainer-run trial is sufficient. No general native plugin API, external code execution, server resource, network change or separate public client is needed. The optional launcher request can be omitted for the first trial.
+
+The most useful first result is the distribution of active element counts per streamer, actual sort cycles, and list order changes in representative play. If lists seldom reach 4,096, do not attribute gains to workers. If the sort is a small fraction of main-thread time, decline this candidate for that workload.
+
+## Why the work belongs in the client
+
+The [current owner](https://github.com/multitheftauto/mtasa-blue/blob/dbd06997a90738adfbfc035be1cc88a012e17fce/Client/mods/deathmatch/logic/CClientStreamer.cpp#L189-L194) refreshes distances, sorts, then consumes that order in the same call. [1.6 also sorts after sector changes](https://github.com/multitheftauto/mtasa-blue/blob/64cb8b3af1faccc33c470be024b9221f5ea2e5a5/Client/mods/deathmatch/logic/CClientStreamer.cpp#L675-L678). Seven streamers run in sequence. Changes in one can affect the next. This patch preserves that sequence, the live list nodes, ties and the original callback owner. A worker receives only copied nonnegative normal binary32 keys or positive zero with their original ordinals. No elements, VM state, entity handles or render resources leave the owner.
+
+The existing Native Core uses one bounded prefix task in the Windows thread pool, only when the list and machine qualify. The owner handles the suffix. It merges a result only when already ready during that call. It recomputes a late prefix on the owner and discards the delayed result. Two misses trigger a 60-eligible-call cooldown. Shutdown drains the private task before release. No work waits on another streamer. Ordered inputs, tiny lists and unsupported values can avoid workers entirely. Developer shadow mode never publishes candidate order.
+
+## Local consent and scope
+
+Apply just one patch to the corresponding clean revision in a development checkout. Neither patch should be applied to an installed client. The setting hyperion_stream_order defaults to 0. Existing modes 0 through 3 select stock, serial, adaptive and shadow respectively. Add 4 for measurement. These developer modes are independent of the launcher. Select 8 only for a local opt-in launcher trial. This is proposed code. The official client does not include these keys.
+
+A future launcher would pass a child-only HYPERION_STREAM_SESSION environment value. The only requests are v1.0 for instrumented stock, v1.1 for serial, v1.2 for routed adaptive, and v1.3 for shadow. Malformed or missing values under opt-in revert to stock. The choice is read at manager construction. It neither changes an existing manager nor persists a launcher request. An environment value identifies a preference, never a trusted identity or an authorization token. Test inheritance through the real launcher and manager recreation before exposing any control. An existing-process connection may inherit nothing. Do not write global environment settings.
+
+Only the opted-in adaptive path checks up to 64 pairs from opposite ends of lists with 4,096 through 32,768 elements. A sampled crossover selects stable stock sorting. This heuristic predicts cost, never correctness. Interior changes can escape it. Other inputs still use the original Native Core eligibility and fallback rules. The initial adjacent-key heuristic failed on equal-distance clusters and is excluded. A gate decision can be wrong even with exact output parity.
+
+## What to measure in a supported build
+
+1. Establish instrumented stock, then shadow. Require zero divergence in pointer order, stream-in and stream-out order, residency, references, attachment decisions, cooldowns, dimension transitions, on-destruction cleanup and synchronization under real callbacks. Cover rapid travel, sector boundaries, reconnect and resource unload. Test shutdown with work pending. Stop on any mismatch, crash or integrity error.
+2. Compare stock, compact serial, direct adaptive and routed adaptive with identical replay, client version, population, settings, focus, warmup and frame cap. Alternate order across independent sessions. Record the full manager update, including the routing check, fallback and Restream. Measure CPU cycles and time on the main thread, all worker CPU, total process CPU, memory, frame percentiles and stutter counts. Reject net regressions. Packet behavior and event order must stay equivalent.
+3. Correlate per-manager job IDs and QPC windows with authorized scheduler traces. Require overlapping running intervals on distinct physical cores for accepted jobs. Match them to live owner publication before Restream and resulting decisions. Thread creation, a log line or an active setting alone is insufficient.
+4. The candidate logs aggregate counters every 300 loaded manager pulses and on teardown. Calls count Native Core entries. Add bypassed for total routed requests. Owner cycles and ticks inside the Core omit the outer admission test, bypassed stock work and Restream. Use whole-owner instrumentation for decisions. Never count shadowUsed or late as published. A console line is diagnostic, not authenticated proof of activation. For retail Desktop control, MTA would need to ship and document a stable opt-in and session-scoped receipt with version, effective policy, fallback and publication counters. Desktop should display unavailable until verified.
+5. Set the local option back to 0 and recreate the manager to restore stock. An unsupported launcher or missing request needs no cleanup. This proposal introduces no server dependencies.
+
+Rendering cache, standalone hooks, collision, SDK and Windows scheduling remain outside the change. The render cache belongs to the device owner and requires a separate lifecycle review. Retain the existing independent source proposal for that work. The streaming result does not establish rendering or other subsystem compatibility.
