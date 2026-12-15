@@ -1,0 +1,1 @@
+<meta><info name="Loopback camera trial" type="script"/><script src="server.lua" type="server"/><script src="route.lua" type="client" cache="false"/></meta>

@@ -1,0 +1,789 @@
+diff --git a/Client/core/CClientVariables.cpp b/Client/core/CClientVariables.cpp
+--- a/Client/core/CClientVariables.cpp
++++ b/Client/core/CClientVariables.cpp
+@@ -273,6 +273,10 @@
+     if (!Exists(__x)) \
+     Set(__x, __y)
+ #define _S(__x) std::string(__x)
++
++    // Developer experiments must remain opt-in on first use and after resetting settings.
++    DEFAULT("hyperion_stream_order", 0);
++    DEFAULT("hyperion_render_cache", 0);
+ 
+     if (!Exists("nick"))
+     {
+diff --git a/Client/core/DXHook/CDirect3DEvents9.cpp b/Client/core/DXHook/CDirect3DEvents9.cpp
+--- a/Client/core/DXHook/CDirect3DEvents9.cpp
++++ b/Client/core/DXHook/CDirect3DEvents9.cpp
+@@ -1394,12 +1394,24 @@
+             IDirect3DVertexBuffer9* pStreamData = NULL;
+             UINT                    StreamOffset;
+             UINT                    StreamStride;
+-            pDevice->GetStreamSource(i, &pStreamData, &StreamOffset, &StreamStride);
++            const HRESULT           hr = pDevice->GetStreamSource(i, &pStreamData, &StreamOffset, &StreamStride);
+ 
+             if (pStreamData)
+             {
++                // Always query the real device. State blocks and raw device calls
++                // can change the stream, offset and stride outside the proxy.
+                 D3DVERTEXBUFFER_DESC VertexBufferDesc;
+-                pStreamData->GetDesc(&VertexBufferDesc);
++                auto*                cache = g_pDeviceState->pVertexSizeCache;
++                if (cache && cache->device == pDevice && SUCCEEDED(hr) && i < NUMELMS(cache->entries) && cache->CheckOwner())
++                {
++                    if (!cache->Read(i, pStreamData, VertexBufferDesc.Size))
++                    {
++                        SAFE_RELEASE(pStreamData);
++                        return false;
++                    }
++                }
++                else
++                    pStreamData->GetDesc(&VertexBufferDesc);
+                 SAFE_RELEASE(pStreamData);
+ 
+                 uint ReadOffsetStart = viMinBased * StreamStride + StreamOffset;
+diff --git a/Client/core/DXHook/CProxyDirect3DDevice9.cpp b/Client/core/DXHook/CProxyDirect3DDevice9.cpp
+--- a/Client/core/DXHook/CProxyDirect3DDevice9.cpp
++++ b/Client/core/DXHook/CProxyDirect3DDevice9.cpp
+@@ -431,6 +431,19 @@
+         }
+ 
+         // Adapter info collected in DeviceState
++    }
++
++    // Resolve once, before publishing DeviceState. Missing, invalid or late
++    // configuration keeps upstream behavior for this entire device lifetime.
++    int               renderMode = 0;
++    CClientVariables* variables = CClientVariables::GetSingletonPtr();
++    if (m_pDevice && IsMainThread() && variables && variables->Get("hyperion_render_cache", renderMode) && (renderMode == 1 || renderMode == 2))
++    {
++        m_vertexSizeCache.device = m_pDevice;
++        m_vertexSizeCache.owner = GetCurrentThreadId();
++        m_vertexSizeCache.mode = renderMode;
++        DeviceState.pVertexSizeCache = &m_vertexSizeCache;
++        m_vertexSizeCache.Report(true);
+     }
+ 
+     const uint64_t registrationToken = RegisterProxyDevice(this);
+@@ -481,6 +494,8 @@
+ 
+ CProxyDirect3DDevice9::~CProxyDirect3DDevice9()
+ {
++    if (DeviceState.pVertexSizeCache)
++        m_vertexSizeCache.Report(true);
+     const bool bWasRegistered = UnregisterProxyDevice(this, m_registrationToken);
+ 
+     bool         bRestoreGamma = false;
+@@ -836,6 +851,8 @@
+ 
+ HRESULT CProxyDirect3DDevice9::Reset(D3DPRESENT_PARAMETERS* pPresentationParameters)
+ {
++    if (DeviceState.pVertexSizeCache)
++        m_vertexSizeCache.Invalidate();
+     // Validate input parameters
+     if (!pPresentationParameters)
+     {
+@@ -1061,6 +1078,8 @@
+         return (hrCoopLevel != D3D_OK) ? hrCoopLevel : D3DERR_INVALIDCALL;
+     }
+ 
++    if (DeviceState.pVertexSizeCache)
++        m_vertexSizeCache.Report(false);
+     CDirect3DEvents9::OnPresent(m_pDevice, static_cast<IDirect3DDevice9*>(this));
+ 
+     // A fog flicker fix for some ATI cards
+@@ -1818,9 +1837,93 @@
+     return m_pDevice->GetVertexShaderConstantB(StartRegister, pConstantData, BoolCount);
+ }
+ 
++bool CProxyDirect3DDevice9::SVertexSizeCache::CheckOwner()
++{
++    // Never transfer a cached binding to a different thread. A foreign bind
++    // retires this device's cache before the reference could be released.
++    if (GetCurrentThreadId() != owner)
++    {
++        disabled.store(true, std::memory_order_release);
++        return false;
++    }
++    return !disabled.load(std::memory_order_acquire);
++}
++
++void CProxyDirect3DDevice9::SVertexSizeCache::Invalidate()
++{
++    if (!CheckOwner())
++        return;
++    for (auto& entry : entries)
++        entry = {};
++    ++invalidations;
++}
++
++void CProxyDirect3DDevice9::SVertexSizeCache::Report(bool force)
++{
++    if (GetCurrentThreadId() != owner || (!force && ++frames % 300 != 0))
++        return;
++
++    // Count shadow hits separately from descriptor reads actually avoided.
++    WriteDebugEvent(
++        SString("Hyperion render mode=%d disabled=%d hits=%llu misses=%llu compared=%llu mismatch=%llu avoided=%llu failures=%llu invalidations=%llu", mode,
++                disabled.load() ? 1 : 0, hits, misses, comparisons, mismatches, avoided, failures, invalidations));
++}
++
++bool CProxyDirect3DDevice9::SVertexSizeCache::Read(UINT stream, IDirect3DVertexBuffer9* real, UINT& size)
++{
++    auto&      entry = entries[stream];
++    const bool hit = entry.real == real && entry.size != 0;
++    if (hit)
++    {
++        ++hits;
++        if (mode == 2)
++        {
++            ++avoided;
++            size = entry.size;
++            return true;
++        }
++    }
++    else
++        ++misses;
++
++    // The result of the real GetDesc always wins in shadow mode, including
++    // failures. Never consume an undefined size or publish it after a failure.
++    D3DVERTEXBUFFER_DESC desc{};
++    if (FAILED(real->GetDesc(&desc)))
++    {
++        ++failures;
++        entry = {};
++        return false;
++    }
++    size = desc.Size;
++    if (hit)
++    {
++        ++comparisons;
++        if (entry.size != size)
++        {
++            ++mismatches;
++            disabled.store(true, std::memory_order_release);
++            Report(true);
++            return true;
++        }
++    }
++    if (entry.real == real)
++        entry.size = size;
++    return true;
++}
++
+ HRESULT CProxyDirect3DDevice9::SetStreamSource(UINT StreamNumber, IDirect3DVertexBuffer9* pStreamData, UINT OffsetInBytes, UINT Stride)
+ {
+-    if (StreamNumber < NUMELMS(DeviceState.VertexStreams) && ShouldUpdateDeviceStateCache())
++    static_assert(NUMELMS(DeviceState.VertexStreams) == NUMELMS(m_vertexSizeCache.entries), "Vertex stream cache size");
++    const bool track = StreamNumber < NUMELMS(DeviceState.VertexStreams) && ShouldUpdateDeviceStateCache();
++    auto*      cache = DeviceState.pVertexSizeCache;
++    auto*      entry = cache && cache->CheckOwner() && StreamNumber < NUMELMS(cache->entries) ? &cache->entries[StreamNumber] : nullptr;
++
++    // Invalidate before ReplaceInterface can drop the last reference. Suppressed
++    // updates and failed bindings are never a basis for a new cache entry.
++    if (entry && (!track || DeviceState.VertexStreams[StreamNumber].StreamData != pStreamData))
++        *entry = {};
++    if (track)
+     {
+         // Avoid validation overhead since vertex buffers come from D3D9 driver
+         if (DeviceState.VertexStreams[StreamNumber].StreamData != pStreamData)
+@@ -1828,7 +1931,16 @@
+         DeviceState.VertexStreams[StreamNumber].StreamOffset = OffsetInBytes;
+         DeviceState.VertexStreams[StreamNumber].StreamStride = Stride;
+     }
+-    return m_pDevice->SetStreamSource(StreamNumber, CDirect3DEvents9::GetRealVertexBuffer(pStreamData), OffsetInBytes, Stride);
++    auto*         real = CDirect3DEvents9::GetRealVertexBuffer(pStreamData);
++    const HRESULT hr = m_pDevice->SetStreamSource(StreamNumber, real, OffsetInBytes, Stride);
++    if (entry)
++    {
++        if (!track || FAILED(hr) || !real || DeviceState.VertexStreams[StreamNumber].StreamData != pStreamData)
++            *entry = {};
++        else if (entry->real != real)
++            *entry = {real, 0};
++    }
++    return hr;
+ }
+ 
+ HRESULT CProxyDirect3DDevice9::GetStreamSource(UINT StreamNumber, IDirect3DVertexBuffer9** ppStreamData, UINT* pOffsetInBytes, UINT* pStride)
+@@ -1935,6 +2047,8 @@
+ 
+ void CProxyDirect3DDevice9::ReleaseCachedResources()
+ {
++    if (DeviceState.pVertexSizeCache)
++        m_vertexSizeCache.Invalidate();
+     for (uint i = 0; i < NUMELMS(DeviceState.TextureState); ++i)
+     {
+         ReleaseInterface(DeviceState.TextureState[i].Texture, 8799, "ReleaseCachedResources Texture");
+diff --git a/Client/core/DXHook/CProxyDirect3DDevice9.h b/Client/core/DXHook/CProxyDirect3DDevice9.h
+--- a/Client/core/DXHook/CProxyDirect3DDevice9.h
++++ b/Client/core/DXHook/CProxyDirect3DDevice9.h
+@@ -503,6 +503,32 @@
+         SResourceMemory Effect;
+     };
+ 
++    // A binding in VertexStreams already holds the lifetime reference. Keep no
++    // extra COM references that would block a default-pool reset. The device
++    // state is zeroed as POD, so the owner-only counters and atomic gate live
++    // in the proxy itself, not in a copied or zeroed snapshot.
++    struct SVertexSizeCache
++    {
++        struct SEntry
++        {
++            IDirect3DVertexBuffer9* real = nullptr;
++            UINT                    size = 0;
++        };
++
++        bool CheckOwner();
++        void Invalidate();
++        void Report(bool force);
++        bool Read(UINT stream, IDirect3DVertexBuffer9* real, UINT& size);
++
++        SEntry            entries[16]{};
++        IDirect3DDevice9* device = nullptr;
++        DWORD             owner = 0;
++        int               mode = 0;
++        std::atomic<bool> disabled{false};
++        uint              frames = 0;
++        uint64_t          hits = 0, misses = 0, comparisons = 0, mismatches = 0, avoided = 0, failures = 0, invalidations = 0;
++    };
++
+     struct SStreamSourceState
+     {
+         IDirect3DVertexBuffer9* StreamData;
+@@ -552,6 +578,7 @@
+         SMemoryState                 MemoryState;
+         SCallState                   CallState;
+         SStreamSourceState           VertexStreams[16];
++        SVertexSizeCache*            pVertexSizeCache;
+         SMainSceneState              MainSceneState;
+         SCreationState               CreationState;
+         SFrameStats                  FrameStats;
+@@ -560,6 +587,10 @@
+     SD3DDeviceState                                             DeviceState;
+     std::map<IDirect3DVertexDeclaration9*, SD3DVertexDeclState> m_VertexDeclMap;
+ 
++private:
++    SVertexSizeCache m_vertexSizeCache;
++
++public:
+     // Debugging
+     void SetCallType(SCallState::eD3DCallType callType, std::initializer_list<int> args = {});
+ };
+diff --git a/Client/mods/deathmatch/logic/CClientManager.cpp b/Client/mods/deathmatch/logic/CClientManager.cpp
+--- a/Client/mods/deathmatch/logic/CClientManager.cpp
++++ b/Client/mods/deathmatch/logic/CClientManager.cpp
+@@ -23,6 +23,16 @@
+     m_pPlayerStreamer = new CClientStreamer(CClientPlayerManager::IsPlayerLimitReached, 250.0f, 300, 300);
+     m_pVehicleStreamer = new CClientStreamer(CClientVehicleManager::IsVehicleLimitReached, 250.0f, 300, 300);
+     m_pLightStreamer = new CClientStreamer(CClientPointLightsManager::IsLightsLimitReached, 600.0f, 300, 300);
++    // Freeze the local developer setting for this manager so no job crosses a policy change.
++    std::string streamOption;
++    if (g_pCore->GetCVars() && g_pCore->GetCVars()->Get("hyperion_stream_order", streamOption) && streamOption.size() == 1)
++        m_StreamOrder.Configure(streamOption[0] - '0');
++    if (m_StreamOrder.Enabled())
++    {
++        for (auto* streamer :
++             {m_pMarkerStreamer, m_pObjectStreamer, m_pObjectLodStreamer, m_pPickupStreamer, m_pPlayerStreamer, m_pVehicleStreamer, m_pLightStreamer})
++            streamer->SetOrder(&m_StreamOrder);
++    }
+     m_pModelRequestManager = new CClientModelRequestManager;
+ 
+     m_pGUIManager = new CClientGUIManager;
+@@ -66,6 +76,8 @@
+ CClientManager::~CClientManager()
+ {
+     m_bBeingDeleted = true;
++    m_StreamOrder.Drain();
++    ReportStreamOrder();
+ 
+     delete m_pPacketRecorder;
+     m_pPacketRecorder = NULL;
+@@ -234,6 +246,34 @@
+     }
+ }
+ 
++// Emit outside the sorting and publication path. The worker never logs or enters the engine.
++void CClientManager::ReportStreamOrder()
++{
++    if (!g_pCore || !g_pCore->GetConsole())
++        return;
++    const auto& stats = m_StreamOrder.stats;
++    if (!m_StreamOrder.Metrics())
++    {
++        if (stats.mismatches)
++            g_pCore->GetConsole()->Printf("[Hyperion:stream] shadow mismatches=%u compared=%u", stats.mismatches, stats.compared);
++        return;
++    }
++    LARGE_INTEGER frequency{};
++    QueryPerformanceFrequency(&frequency);
++    g_pCore->GetConsole()->Printf(
++        "[Hyperion:stream] policy=%u calls=%u peak=%u ordered=%u stock=%u compact=%u sent=%u published=%u publishedItems=%llu late=%u busy=%u "
++        "cooldown=%u shadowUsed=%u compared=%u mismatches=%u ownerCycles=%llu ownerTicks=%llu workerTicks=%llu completed=%u qpcHz=%lld",
++        m_StreamOrder.Policy(), stats.calls, stats.peak, stats.ordered, stats.stock, stats.compact, stats.sent, stats.consumed, stats.acceptedItems, stats.late,
++        stats.busy, stats.skipped, stats.shadowUsed, stats.compared, stats.mismatches, stats.cycles, stats.elapsed, stats.workerElapsed, stats.completed,
++        frequency.QuadPart);
++    const auto& sample = stats.last;
++    if (sample.id)
++        g_pCore->GetConsole()->Printf(
++            "[Hyperion:job] id=%u keys=%u ownerTid=%lu workerTid=%lu begin=%lld submit=%lld start=%lld finish=%lld end=%lld accepted=%d", sample.id,
++            sample.count, sample.owner, sample.worker, sample.begin, sample.submitted, sample.started, sample.finished, sample.end,
++            static_cast<int>(sample.accepted));
++}
++
+ void CClientManager::UpdateStreamers()
+ {
+     // Is the game loaded?
+@@ -251,6 +291,11 @@
+         m_pPlayerStreamer->DoPulse(vecTemp);
+         m_pVehicleStreamer->DoPulse(vecTemp);
+         m_pLightStreamer->DoPulse(vecTemp);
++        if (m_StreamOrder.Metrics() && ++m_uiStreamReportPulses >= 300)
++        {
++            m_uiStreamReportPulses = 0;
++            ReportStreamOrder();
++        }
+     }
+ }
+ 
+diff --git a/Client/mods/deathmatch/logic/CClientManager.h b/Client/mods/deathmatch/logic/CClientManager.h
+--- a/Client/mods/deathmatch/logic/CClientManager.h
++++ b/Client/mods/deathmatch/logic/CClientManager.h
+@@ -11,6 +11,8 @@
+ class CClientManager;
+ 
+ #pragma once
++#include "CStreamOrder.h"
++class CClientStreamElement;
+ 
+ #include "CAntiCheat.h"
+ #include "CClientCamera.h"
+@@ -115,7 +117,12 @@
+     void OnLowLODElementDestroyed();
+ 
+ private:
+-    CAntiCheat                   m_AntiCheat;
++    CAntiCheat m_AntiCheat;
++
++    CStreamOrder<CClientStreamElement> m_StreamOrder;
++    unsigned                           m_uiStreamReportPulses{};
++    void                               ReportStreamOrder();
++
+     CClientCamera*               m_pCamera;
+     CClientColModelManager*      m_pColModelManager;
+     CClientDFFManager*           m_pDFFManager;
+diff --git a/Client/mods/deathmatch/logic/CClientStreamer.cpp b/Client/mods/deathmatch/logic/CClientStreamer.cpp
+--- a/Client/mods/deathmatch/logic/CClientStreamer.cpp
++++ b/Client/mods/deathmatch/logic/CClientStreamer.cpp
+@@ -176,7 +176,10 @@
+ 
+     // Update distances every frame
+     SetExpDistances(&m_ActiveElements);
+-    m_ActiveElements.sort(CompareExpDistance);
++    if (m_pOrder)
++        m_pOrder->Sort(m_ActiveElements, CompareExpDistance);
++    else
++        m_ActiveElements.sort(CompareExpDistance);
+ 
+     Restream(bMovedFar);
+ }
+@@ -674,7 +677,10 @@
+     }
+     m_pSector = pSector;
+     SetExpDistances(&m_ActiveElements);
+-    m_ActiveElements.sort(CompareExpDistance);
++    if (m_pOrder)
++        m_pOrder->Sort(m_ActiveElements, CompareExpDistance);
++    else
++        m_ActiveElements.sort(CompareExpDistance);
+ }
+ 
+ void CClientStreamer::OnElementEnterSector(CClientStreamElement* pElement, CClientStreamSector* pSector)
+diff --git a/Client/mods/deathmatch/logic/CClientStreamer.h b/Client/mods/deathmatch/logic/CClientStreamer.h
+--- a/Client/mods/deathmatch/logic/CClientStreamer.h
++++ b/Client/mods/deathmatch/logic/CClientStreamer.h
+@@ -9,6 +9,7 @@
+  *****************************************************************************/
+ 
+ #pragma once
++#include "CStreamOrder.h"
+ 
+ #include "CClientCommon.h"
+ #include <list>
+@@ -25,6 +26,7 @@
+     CClientStreamer(StreamerLimitReachedFunction* pLimitReachedFunc, float fMaxDistance, float fSectorSize, float fRowSize);
+     ~CClientStreamer();
+ 
++    void SetOrder(CStreamOrder<CClientStreamElement>* order) { m_pOrder = order; }
+     void DoPulse(CVector& vecPosition);
+     void SetDimension(unsigned short usDimension);
+ 
+@@ -52,8 +54,9 @@
+     void SetExpDistances(std::list<CClientStreamElement*>* pList);
+     void AddToSortedList(std::list<CClientStreamElement*>* pList, CClientStreamElement* pElement);
+ 
+-    void Restream(bool bMovedFar);
+-    bool ReachedLimit() { return m_pLimitReachedFunc(); }
++    CStreamOrder<CClientStreamElement>* m_pOrder{};
++    void                                Restream(bool bMovedFar);
++    bool                                ReachedLimit() { return m_pLimitReachedFunc(); }
+ 
+     void OnEnterSector(CClientStreamSector* pSector);
+     void OnElementEnterSector(CClientStreamElement* pElement, CClientStreamSector* pSector);
+diff --git a/Client/mods/deathmatch/logic/CStreamOrder.h b/Client/mods/deathmatch/logic/CStreamOrder.h
+new file mode 100644
+--- /dev/null
++++ b/Client/mods/deathmatch/logic/CStreamOrder.h
+@@ -0,0 +1,353 @@
++// Experimental native ordering for the MTA owner. No engine access from callbacks.
++#pragma once
++#include <algorithm>
++#include <atomic>
++#include <cstdint>
++#include <cstring>
++#include <list>
++#include <vector>
++#include <windows.h>
++
++template <class T>
++class CStreamOrder
++{
++    using List = std::list<T*>;
++    using Key = std::uint64_t;
++
++public:
++    enum class Mode
++    {
++        Stock,
++        Compact,
++        Adaptive,
++        Shadow
++    };
++    struct Sample
++    {
++        unsigned id{}, count{};
++        DWORD    owner{}, worker{};
++        LONGLONG begin{}, submitted{}, started{}, finished{}, end{};
++        bool     accepted{};
++    };
++    struct Stats
++    {
++        unsigned           calls{}, ordered{}, stock{}, compact{}, sent{}, consumed{}, late{}, busy{}, skipped{}, compared{}, mismatches{}, shadowUsed{};
++        unsigned           completed{}, peak{};
++        unsigned long long cycles{}, elapsed{}, acceptedItems{}, workerElapsed{};
++        Sample             last;
++    } stats;
++
++private:
++    static LONGLONG Counter()
++    {
++        LARGE_INTEGER now{};
++        QueryPerformanceCounter(&now);
++        return now.QuadPart;
++    }
++    struct Job
++    {
++        std::atomic<bool> ready{true};
++        std::vector<Key>  keys;
++        Sample            sample;
++        // Pre-allocated before submission. This is the only object visible to the callback.
++        static void CALLBACK Run(PTP_CALLBACK_INSTANCE, void* context, PTP_WORK) noexcept
++        {
++            Job& job = *static_cast<Job*>(context);
++            if (job.sample.id)
++            {
++                job.sample.worker = GetCurrentThreadId();
++                job.sample.started = Counter();
++            }
++            std::sort(job.keys.begin(), job.keys.end());
++            if (job.sample.id)
++                job.sample.finished = Counter();
++            job.ready.store(true, std::memory_order_release);
++        }
++    };
++
++    Job                                  job;
++    PTP_WORK                             work{};
++    std::vector<typename List::iterator> nodes;
++    std::vector<Key>                     keys;
++    unsigned int                         cooldown{};
++    unsigned int                         misses{};
++    Mode                                 mode{Mode::Stock};
++    bool                                 trace{};
++    bool                                 pending{};
++    LONGLONG                             ownerBegin{}, ownerEnd{};
++    bool                                 accepted{};
++
++    // The owner alone reads a completed interval, after the callback publishes it.
++    // Discarded intervals are still measured but never re-used as sorting results.
++    void Harvest()
++    {
++        if (!pending || !job.ready.load(std::memory_order_acquire))
++            return;
++        stats.last = job.sample;
++        stats.last.end = ownerEnd;
++        stats.last.accepted = accepted;
++        stats.workerElapsed += stats.last.finished - stats.last.started;
++        ++stats.completed;
++        pending = false;
++    }
++    bool tried{};
++
++    void RejectOutstanding()
++    {
++        // Includes discarded submissions after a malformed suffix. Every issued
++        // prefix must count towards the same bounded miss/backoff policy.
++        ++stats.late;
++        if (++misses >= 2)
++        {
++            cooldown = 60;
++            misses = 0;
++        }
++    }
++
++    bool EnsureWorker()
++    {
++        if (!tried)
++        {
++            tried = true;
++            SYSTEM_INFO sys{};
++            GetSystemInfo(&sys);
++            if (sys.dwNumberOfProcessors >= 4)
++                work = CreateThreadpoolWork(&Job::Run, &job, nullptr);
++        }
++        return work != nullptr;
++    }
++
++public:
++    CStreamOrder() = default;
++
++    // Configure once per manager lifetime. An active queue must never change policy mid-pulse.
++    void Configure(int option)
++    {
++        if (stats.calls || option < 0 || option > 7)
++            return;
++        mode = static_cast<Mode>(option & 3);
++        trace = (option & 4) != 0;
++    }
++    bool     Enabled() const { return mode != Mode::Stock || trace; }
++    bool     Metrics() const { return trace; }
++    unsigned Policy() const { return static_cast<unsigned>(mode); }
++    void     Drain()
++    {
++        if (work)
++        {
++            WaitForThreadpoolWorkCallbacks(work, FALSE);
++            Harvest();
++            CloseThreadpoolWork(work);
++            work = nullptr;
++        }
++    }
++    CStreamOrder(const CStreamOrder&) = delete;
++    CStreamOrder& operator=(const CStreamOrder&) = delete;
++    ~CStreamOrder() { Drain(); }
++
++    template <class Less>
++    void Sort(List& active, Less less)
++    {
++        unsigned long long startCycles{};
++        if (trace)
++        {
++            Harvest();
++            ownerBegin = Counter();
++            QueryThreadCycleTime(GetCurrentThread(), &startCycles);
++            stats.peak = (std::max)(stats.peak, static_cast<unsigned>(active.size()));
++        }
++        ++stats.calls;
++        if (mode == Mode::Stock)
++        {
++            ++stats.stock;
++            active.sort(less);
++        }
++        else if (mode == Mode::Shadow)
++        {
++            // Use a private list of node references. The stock sort is the sole publisher.
++            // Bound this diagnostic allocation just like the candidate snapshot.
++            if (active.size() > 32768)
++            {
++                ++stats.stock;
++                active.sort(less);
++            }
++            else
++            {
++                try
++                {
++                    List probe(active);
++                    Candidate(probe, less);
++                    active.sort(less);
++                    ++stats.compared;
++                    if (probe != active)
++                        ++stats.mismatches;
++                }
++                catch (const std::bad_alloc&)
++                {
++                    ++stats.stock;
++                    active.sort(less);
++                }
++            }
++        }
++        else
++            Candidate(active, less);
++        if (trace)
++        {
++            unsigned long long endCycles{};
++            if (QueryThreadCycleTime(GetCurrentThread(), &endCycles) && startCycles && endCycles >= startCycles)
++                stats.cycles += endCycles - startCycles;
++            const auto now = Counter();
++            stats.elapsed += now - ownerBegin;
++            if (pending && !ownerEnd)
++                ownerEnd = now;
++            Harvest();
++        }
++    }
++
++private:
++    // The producer must finish every owner distance update first, including side effects.
++    template <class Less>
++    void Candidate(List& active, Less less)
++    {
++        const auto n = active.size();
++        auto       original = [&]()
++        {
++            ++stats.stock;
++            active.sort(less);
++        };
++        if (n < 2)
++            return;
++        if (n > 32768)
++            return original();
++        bool  ordered = true;
++        float prev = 0;
++        // No speculative early return on NaN or non-canonical squared distances.
++        for (T* element : active)
++        {
++            const float   x = element->GetExpDistance();
++            std::uint32_t bits;
++            std::memcpy(&bits, &x, sizeof(bits));
++            if (bits >= 0x7f800000u || (bits && bits < 0x00800000u))
++                return original();
++            if (x < prev)
++            {
++                ordered = false;
++                break;
++            }
++            prev = x;
++        }
++        if (ordered)
++        {
++            ++stats.ordered;
++            return;
++        }
++        if (n < 128)
++            return original();
++        const auto split = n / 3;
++        bool       prepared = false;
++        bool       issued = false;
++        const bool want = (mode == Mode::Adaptive || mode == Mode::Shadow) && n >= 4096;
++        try
++        {
++            nodes.resize(n);
++            keys.resize(n);
++            if (want && cooldown)
++            {
++                --cooldown;
++                ++stats.skipped;
++            }
++            else if (want && EnsureWorker())
++            {
++                if (job.ready.load(std::memory_order_acquire))
++                {
++                    if (trace)
++                        Harvest();
++                    job.keys.resize(split);
++                    prepared = true;
++                }
++                else
++                    ++stats.busy;
++            }
++        }
++        catch (const std::bad_alloc&)
++        {
++            return original();
++        }
++        std::size_t i = 0;
++        for (auto it = active.begin(); it != active.end(); ++it, ++i)
++        {
++            const float   x = (*it)->GetExpDistance();
++            std::uint32_t bits;
++            std::memcpy(&bits, &x, sizeof(bits));
++            if (bits >= 0x7f800000u || (bits && bits < 0x00800000u))
++            {
++                if (issued)
++                    RejectOutstanding();
++                return original();
++            }
++            // Non-negative finite binary32 values sort by representation. Low bits
++            // record list order, retaining stable ties even for identical distances.
++            keys[i] = (Key(bits) << 32) | i;
++            nodes[i] = it;
++            if (prepared && i + 1 == split)
++            {
++                std::copy_n(keys.begin(), split, job.keys.begin());
++                if (trace)
++                {
++                    job.sample = {};
++                    job.sample.id = stats.sent + 1;
++                    job.sample.count = static_cast<unsigned>(split);
++                    job.sample.owner = GetCurrentThreadId();
++                    job.sample.begin = ownerBegin;
++                    ownerEnd = 0;
++                    pending = true;
++                    accepted = false;
++                    job.sample.submitted = Counter();
++                }
++                job.ready.store(false, std::memory_order_relaxed);
++                SubmitThreadpoolWork(work);
++                issued = true;
++                ++stats.sent;
++            }
++        }
++
++        ++stats.compact;
++        if (issued)
++        {
++            std::sort(keys.begin() + split, keys.end());
++            if (job.ready.load(std::memory_order_acquire))
++            {
++                // No re-entry into the engine until all original list nodes are re-linked.
++                std::size_t a = 0, b = split;
++                while (a < split || b < n)
++                {
++                    const Key k = b == n || (a < split && job.keys[a] < keys[b]) ? job.keys[a++] : keys[b++];
++                    active.splice(active.end(), active, nodes[static_cast<std::uint32_t>(k)]);
++                }
++                misses = 0;
++                accepted = true;
++                if (mode == Mode::Shadow)
++                    ++stats.shadowUsed;
++                else
++                {
++                    ++stats.consumed;
++                    stats.acceptedItems += split;
++                }
++                return;
++            }
++            // A late callback owns only its private numeric copy. Never consume it later.
++            RejectOutstanding();
++            std::sort(keys.begin(), keys.begin() + split);
++            std::size_t a = 0, b = split;
++            while (a < split || b < n)
++            {
++                const Key k = b == n || (a < split && keys[a] < keys[b]) ? keys[a++] : keys[b++];
++                active.splice(active.end(), active, nodes[static_cast<std::uint32_t>(k)]);
++            }
++            return;
++        }
++        std::sort(keys.begin(), keys.end());
++        for (const Key k : keys)
++            active.splice(active.end(), active, nodes[static_cast<std::uint32_t>(k)]);
++    }
++};

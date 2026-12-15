@@ -1,0 +1,477 @@
+diff --git a/Client/mods/deathmatch/logic/CClientColManager.cpp b/Client/mods/deathmatch/logic/CClientColManager.cpp
+index c2f30ad..766a556 100644
+--- a/Client/mods/deathmatch/logic/CClientColManager.cpp
++++ b/Client/mods/deathmatch/logic/CClientColManager.cpp
+@@ -14,8 +14,36 @@
+ using std::list;
+ using std::vector;
+ 
++const MtaPolygonProviderV1* CClientColManager::GetReviewedProvider()
++{
++#ifdef MTA_WITH_POLYGON_PROVIDER_V1
++    // Only the build owner selects a provider. A launch preference cannot supply code.
++    return MtaGetPolygonProviderV1();
++#else
++    return nullptr;
++#endif
++}
++
++CPolygonQueryExecutor::Mode CClientColManager::GetPolygonMode()
++{
++#ifdef MTA_WITH_POLYGON_PROVIDER_V1
++    // Read once per manager. No persistent settings or paths supplied by the launcher.
++    char        value[16]{};
++    const DWORD length = GetEnvironmentVariableA("MTA_POLYGON_PROVIDER_MODE", value, sizeof(value));
++    if (length && length < sizeof(value))
++    {
++        if (!strcmp(value, "verify"))
++            return CPolygonQueryExecutor::Mode::Verify;
++        if (!strcmp(value, "enabled"))
++            return CPolygonQueryExecutor::Mode::Enabled;
++    }
++#endif
++    return CPolygonQueryExecutor::Mode::Off;
++}
++
+ CClientColManager::~CClientColManager()
+ {
++    m_polygonExecutor.Drain();
+     DeleteAll();
+ }
+ 
+@@ -54,6 +82,41 @@ void CClientColManager::DoHitDetectionForColShape(CClientColShape* pShape)
+     CClientEntityResult result;
+     GetClientSpatialDatabase()->SphereQuery(result, querySphere);
+ 
++    CPolygonQueryExecutor::Query query(m_polygonExecutor);
++    CClientColPolygon*           polygon = nullptr;
++    std::vector<int>             slots;
++    if (m_polygonExecutor.Enabled() && pShape->GetShapeType() == COLSHAPE_POLYGON && result.size() >= 384 && result.size() <= 32768)
++    {
++        auto& shape = *static_cast<CClientColPolygon*>(pShape);
++        float floorZ, ceilingZ;
++        shape.GetHeight(floorZ, ceilingZ);
++        try
++        {
++            if (query.Begin(shape.GetGeometryRevision(), querySphere.vecPosition.fX, querySphere.vecPosition.fY, querySphere.fRadius, floorZ, ceilingZ,
++                            shape.CountPoints(), static_cast<uint32_t>(result.size())))
++            {
++                for (auto it = shape.IterBegin(); it != shape.IterEnd(); ++it)
++                    if (!query.AddVertex(it->fX, it->fY))
++                        break;
++                slots.resize(result.size());
++                for (size_t i = 0; i < result.size(); ++i)
++                {
++                    auto* entity = result[i];
++                    if (entity->GetType() != CCLIENTOBJECT || !entity->GetParent())
++                        continue;
++                    auto position = static_cast<CClientObject*>(entity)->GetStreamPosition();
++                    slots[i] = query.AddPosition(position.fX, position.fY, position.fZ);
++                }
++                if (query.Submit())
++                    polygon = &shape;
++            }
++        }
++        catch (const std::bad_alloc&)
++        {
++            // A speculative allocation failure leaves the normal collision path in control.
++        }
++    }
++
+     // Extract relevant types
+     for (CClientEntityResult::const_iterator it = result.begin(); it != result.end(); ++it)
+     {
+@@ -75,16 +138,17 @@ void CClientColManager::DoHitDetectionForColShape(CClientColShape* pShape)
+                 break;
+             default:
+                 if (pEntity->GetParent())
+-                    entityList[pEntity] = 1;
++                    entityList[pEntity] = polygon ? slots[it - result.begin()] : 0;
+         }
+     }
+ 
+     // Add existing colliders, so they can be disconnected if required
+     for (CFastList<CClientEntity*>::const_iterator it = pShape->CollidersBegin(); it != pShape->CollidersEnd(); ++it)
+     {
+-        entityList[*it] = 1;
++        entityList.emplace(*it, 0);
+     }
+ 
++    query.Collect();
+     // Test each entity against the colshape
+     for (std::map<CClientEntity*, int>::const_iterator it = entityList.begin(); it != entityList.end(); ++it)
+     {
+@@ -93,7 +157,9 @@ void CClientColManager::DoHitDetectionForColShape(CClientColShape* pShape)
+         pEntity->GetPosition(vecPosition);
+ 
+         // Collided?
+-        bool bHit = pShape->DoHitDetection(vecPosition, 0.0f);
++        // Preserve live positions, original entity ordering and all callback side effects.
++        auto stock = [&]() { return pShape->DoHitDetection(vecPosition, 0.0f); };
++        bool bHit = polygon ? query.Resolve(it->second, polygon->GetGeometryRevision(), vecPosition.fX, vecPosition.fY, vecPosition.fZ, stock) : stock();
+         HandleHitDetectionResult(bHit, pShape, pEntity);
+     }
+ }
+diff --git a/Client/mods/deathmatch/logic/CClientColManager.h b/Client/mods/deathmatch/logic/CClientColManager.h
+index 2640544..700770f 100644
+--- a/Client/mods/deathmatch/logic/CClientColManager.h
++++ b/Client/mods/deathmatch/logic/CClientColManager.h
+@@ -11,6 +11,7 @@
+ #pragma once
+ 
+ #include "CClientCommon.h"
++#include "CPolygonQueryExecutor.h"
+ #include <list>
+ 
+ class CClientColShape;
+@@ -41,4 +42,9 @@ class CClientColManager
+     void HandleHitDetectionResult(bool bHit, CClientColShape* pShape, CClientEntity* pEntity);
+ 
+     std::vector<CClientColShape*> m_List;
++
++private:
++    static const MtaPolygonProviderV1* GetReviewedProvider();
++    static CPolygonQueryExecutor::Mode GetPolygonMode();
++    CPolygonQueryExecutor              m_polygonExecutor{GetReviewedProvider(), GetPolygonMode()};
+ };
+diff --git a/Client/mods/deathmatch/logic/CClientColPolygon.cpp b/Client/mods/deathmatch/logic/CClientColPolygon.cpp
+index 59338f5..92ca03e 100644
+--- a/Client/mods/deathmatch/logic/CClientColPolygon.cpp
++++ b/Client/mods/deathmatch/logic/CClientColPolygon.cpp
+@@ -59,6 +59,7 @@ bool CClientColPolygon::DoHitDetection(const CVector& vecNowPosition, float fRad
+ 
+ void CClientColPolygon::SetPosition(const CVector& vecPosition)
+ {
++    ++m_geometryRevision;
+     CVector vecDifference = m_vecPosition - vecPosition;
+ 
+     for (unsigned int i = 0; i < m_Points.size(); i++)
+@@ -74,6 +75,7 @@ void CClientColPolygon::SetPosition(const CVector& vecPosition)
+ 
+ bool CClientColPolygon::AddPoint(CVector2D vecPoint)
+ {
++    ++m_geometryRevision;
+     m_Points.push_back(vecPoint);
+     CalculateRadius(vecPoint);
+     return true;
+@@ -84,6 +86,7 @@ bool CClientColPolygon::AddPoint(CVector2D vecPoint, unsigned int uiPointIndex)
+     if (uiPointIndex > m_Points.size())
+         return false;
+ 
++    ++m_geometryRevision;
+     m_Points.insert(m_Points.begin() + uiPointIndex, vecPoint);
+     CalculateRadius(vecPoint);
+ 
+@@ -98,6 +101,7 @@ bool CClientColPolygon::RemovePoint(unsigned int uiPointIndex)
+     if (uiPointIndex >= m_Points.size())
+         return false;
+ 
++    ++m_geometryRevision;
+     m_Points.erase(m_Points.begin() + uiPointIndex);
+ 
+     CalculateRadius();
+@@ -109,6 +113,7 @@ bool CClientColPolygon::SetPointPosition(unsigned int uiPointIndex, const CVecto
+     if (uiPointIndex >= m_Points.size())
+         return false;
+ 
++    ++m_geometryRevision;
+     m_Points[uiPointIndex] = vecPoint;
+ 
+     CalculateRadius();
+@@ -167,6 +172,7 @@ bool CClientColPolygon::SetHeight(float fFloor, float fCeil)
+     if (m_fFloor == fFloor && m_fCeil == fCeil)
+         return false;
+ 
++    ++m_geometryRevision;
+     m_fFloor = fFloor;
+     m_fCeil = fCeil;
+ 
+diff --git a/Client/mods/deathmatch/logic/CClientColPolygon.h b/Client/mods/deathmatch/logic/CClientColPolygon.h
+index 59b0c04..3b447ed 100644
+--- a/Client/mods/deathmatch/logic/CClientColPolygon.h
++++ b/Client/mods/deathmatch/logic/CClientColPolygon.h
+@@ -10,6 +10,7 @@
+  *****************************************************************************/
+ 
+ #pragma once
++#include <cstdint>
+ 
+ class CClientColPolygon final : public CClientColShape
+ {
+@@ -26,10 +27,11 @@ class CClientColPolygon final : public CClientColShape
+ 
+     void SetPosition(const CVector& vecPosition);
+ 
+-    bool AddPoint(CVector2D vecPoint);
+-    bool AddPoint(CVector2D vecPoint, unsigned int uiPointIndex);
+-    bool SetPointPosition(unsigned int uiPointIndex, const CVector2D& vecPoint);
+-    bool RemovePoint(unsigned int uiPointIndex);
++    uint64_t GetGeometryRevision() const { return m_geometryRevision; }
++    bool     AddPoint(CVector2D vecPoint);
++    bool     AddPoint(CVector2D vecPoint, unsigned int uiPointIndex);
++    bool     SetPointPosition(unsigned int uiPointIndex, const CVector2D& vecPoint);
++    bool     RemovePoint(unsigned int uiPointIndex);
+ 
+     unsigned int                           CountPoints() const { return static_cast<unsigned int>(m_Points.size()); };
+     std::vector<CVector2D>::const_iterator IterBegin() { return m_Points.begin(); };
+@@ -43,6 +45,8 @@ class CClientColPolygon final : public CClientColShape
+     };
+ 
+ protected:
++    // An earlier contact callback may mutate this shape before the next result is consumed.
++    uint64_t               m_geometryRevision{};
+     std::vector<CVector2D> m_Points;
+ 
+     bool IsInBounds(CVector vecPoint);
+diff --git a/Client/mods/deathmatch/logic/CPolygonQueryExecutor.h b/Client/mods/deathmatch/logic/CPolygonQueryExecutor.h
+new file mode 100644
+index 0000000..edb5ec9
+--- /dev/null
++++ b/Client/mods/deathmatch/logic/CPolygonQueryExecutor.h
+@@ -0,0 +1,193 @@
++// A single manager-owned slot bounds speculative work. The game thread alone acquires
++// leases, publishes inputs and handles results. Only completion crosses threads.
++#pragma once
++#include "MtaPolygonProviderV1.h"
++#include <atomic>
++#include <cmath>
++#include <vector>
++#include <windows.h>
++
++class CPolygonQueryExecutor final
++{
++public:
++    enum class Mode
++    {
++        Off,
++        Verify,
++        Enabled
++    };
++    struct Metrics
++    {
++        unsigned long long sent{}, late{}, invalid{}, fallback{}, compared{}, consumed{}, mismatches{};
++    };
++    explicit CPolygonQueryExecutor(const MtaPolygonProviderV1* provider = nullptr, Mode mode = Mode::Off)
++    {
++        if (mode != Mode::Off && provider && provider->size == sizeof(MtaPolygonProviderV1) && provider->version == 1 && provider->evaluate)
++        {
++            m_evaluate = provider->evaluate;
++            m_mode = mode;
++        }
++    }
++    ~CPolygonQueryExecutor() { Drain(); }
++    void Drain()
++    {
++        if (m_work)
++        {
++            WaitForThreadpoolWorkCallbacks(m_work, FALSE);
++            CloseThreadpoolWork(m_work);
++            m_work = nullptr;
++        }
++        m_mode = Mode::Off;
++    }
++    const Metrics& GetMetrics() const { return m_metrics; }
++    bool           Enabled() const { return m_mode != Mode::Off; }
++    class Query final
++    {
++    public:
++        explicit Query(CPolygonQueryExecutor& owner) : m_owner(owner) {}
++        Query(const Query&) = delete;
++        Query& operator=(const Query&) = delete;
++        ~Query()
++        {
++            if (m_held)
++                m_owner.m_leased = false;
++        }
++
++        // Callbacks can synchronously change a polygon or run another query. Keep
++        // this lease until all callbacks finish. A late job retains the slot.
++        bool Begin(uint64_t revision, float x, float y, float radius, float floorZ, float ceilingZ, uint32_t vertices, uint32_t candidates)
++        {
++            auto& e = m_owner;
++            if (!e.Enabled() || e.m_leased || !e.m_ready.load(std::memory_order_acquire) || candidates < 384 || candidates > 32768 || vertices < 16 ||
++                vertices > 1024 || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(radius) || radius <= 0 || !std::isfinite(floorZ) ||
++                !std::isfinite(ceilingZ) || floorZ > ceilingZ)
++                return false;
++            e.m_leased = m_held = true;
++            m_revision = revision;
++            e.m_batch = {sizeof(MtaPolygonBatchV1), vertices, 0, x, y, radius, floorZ, ceilingZ, nullptr, nullptr};
++            e.m_vertices.clear();
++            e.m_positions.clear();
++            e.m_vertices.reserve(vertices);
++            e.m_positions.reserve(candidates);
++            return true;
++        }
++        bool AddVertex(float x, float y)
++        {
++            if (!m_held || m_sent || !std::isfinite(x) || !std::isfinite(y) || m_owner.m_vertices.size() >= m_owner.m_batch.vertexCount)
++                return false;
++            m_owner.m_vertices.push_back({x, y});
++            return true;
++        }
++        int AddPosition(float x, float y, float z)
++        {
++            if (!m_held || m_sent || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || m_owner.m_positions.size() >= 32768)
++                return 0;
++            m_owner.m_positions.push_back({x, y, z});
++            return static_cast<int>(m_owner.m_positions.size());
++        }
++        bool Submit()
++        {
++            auto& e = m_owner;
++            if (!m_held || m_sent || e.m_vertices.size() != e.m_batch.vertexCount || e.m_positions.size() < 384)
++                return false;
++            if (!e.m_work)
++                e.m_work = CreateThreadpoolWork(Run, &e, nullptr);
++            if (!e.m_work)
++                return false;
++            e.m_batch.positionCount = static_cast<uint32_t>(e.m_positions.size());
++            e.m_batch.positions = e.m_positions.data();
++            e.m_batch.vertices = e.m_vertices.data();
++            e.m_hits.assign(e.m_positions.size(), 0xff);
++            e.m_ready.store(false, std::memory_order_release);
++            m_sent = true;
++            ++e.m_metrics.sent;
++            SubmitThreadpoolWork(e.m_work);
++            return true;
++        }
++        // One deadline per contact list. Never wait or use a result mid-traversal.
++        void Collect()
++        {
++            if (!m_sent || m_polled)
++                return;
++            m_polled = true;
++            auto& e = m_owner;
++            if (!e.m_ready.load(std::memory_order_acquire))
++            {
++                ++e.m_metrics.late;
++                return;
++            }
++            if (!e.m_valid)
++            {
++                ++e.m_metrics.invalid;
++                e.m_mode = Mode::Off;
++                return;
++            }
++            m_available = true;
++        }
++        template <class Stock>
++        bool Resolve(int slot, uint64_t revision, float x, float y, float z, Stock stock)
++        {
++            auto& e = m_owner;
++            if (!m_available || !e.Enabled() || slot <= 0 || static_cast<size_t>(slot) > e.m_positions.size() || revision != m_revision)
++                return stock();
++            const auto& p = e.m_positions[slot - 1];
++            if (p.x != x || p.y != y || p.z != z)
++            {
++                ++e.m_metrics.fallback;
++                return stock();
++            }
++            const bool result = e.m_hits[slot - 1] != 0;
++            if (e.m_mode == Mode::Verify)
++            {
++                const bool original = stock();
++                ++e.m_metrics.compared;
++                if (result != original)
++                {
++                    ++e.m_metrics.mismatches;
++                    e.m_mode = Mode::Off;
++                }
++                return original;
++            }
++            ++e.m_metrics.consumed;
++            return result;
++        }
++
++    private:
++        CPolygonQueryExecutor& m_owner;
++        uint64_t               m_revision{};
++        bool                   m_held{}, m_sent{}, m_polled{}, m_available{};
++    };
++
++private:
++    static void CALLBACK Run(PTP_CALLBACK_INSTANCE, void* context, PTP_WORK) noexcept
++    {
++        auto&      e = *static_cast<CPolygonQueryExecutor*>(context);
++        const auto count = e.m_batch.positionCount;
++        e.m_valid = false;
++        try
++        {
++            e.m_valid = e.m_evaluate(&e.m_batch, e.m_hits.data(), count) == count;
++            for (auto bit : e.m_hits)
++                if (bit > 1)
++                {
++                    e.m_valid = false;
++                    break;
++                }
++        }
++        catch (...)
++        {
++            e.m_valid = false;
++        }
++        e.m_ready.store(true, std::memory_order_release);
++    }
++    Mode                       m_mode{Mode::Off};
++    Metrics                    m_metrics{};
++    MtaEvaluatePolygonV1       m_evaluate{};
++    PTP_WORK                   m_work{};
++    MtaPolygonBatchV1          m_batch{};
++    std::vector<MtaVertexV1>   m_vertices;
++    std::vector<MtaPositionV1> m_positions;
++    std::vector<uint8_t>       m_hits;
++    std::atomic<bool>          m_ready{true};
++    bool                       m_leased{}, m_valid{};
++};
+diff --git a/Client/mods/deathmatch/logic/MtaPolygonProviderV1.h b/Client/mods/deathmatch/logic/MtaPolygonProviderV1.h
+new file mode 100644
+index 0000000..8dc24da
+--- /dev/null
++++ b/Client/mods/deathmatch/logic/MtaPolygonProviderV1.h
+@@ -0,0 +1,47 @@
++// Versioned numeric interface. No game object, engine header or allocator crosses this boundary.
++// V1 targets Windows x86. A breaking change requires another entry point and a new ABI version.
++#pragma once
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C"
++{
++#endif
++
++    typedef struct MtaVertexV1
++    {
++        float x, y;
++    } MtaVertexV1;
++
++    typedef struct MtaPositionV1
++    {
++        float x, y, z;
++    } MtaPositionV1;
++
++    typedef struct MtaPolygonBatchV1
++    {
++        uint32_t             size, vertexCount, positionCount;
++        float                centerX, centerY, radius, floorZ, ceilingZ;
++        const MtaVertexV1*   vertices;
++        const MtaPositionV1* positions;
++    } MtaPolygonBatchV1;
++
++    // Called synchronously on a host worker. No retention, callbacks, I/O or exceptions.
++    // On success write exactly positionCount bytes of 0 or 1 and return positionCount.
++    // Return zero to decline. The host owns all three buffers for the duration of the call.
++    typedef uint32_t(__cdecl* MtaEvaluatePolygonV1)(const MtaPolygonBatchV1*, uint8_t*, uint32_t);
++    typedef struct MtaPolygonProviderV1
++    {
++        uint32_t             size, version;
++        MtaEvaluatePolygonV1 evaluate;
++    } MtaPolygonProviderV1;
++
++    // Only a reviewed build binding supplies this symbol. The returned table and its code
++    // must remain available until every client manager has drained its callbacks.
++    const MtaPolygonProviderV1* __cdecl MtaGetPolygonProviderV1(void);
++
++#ifdef __cplusplus
++}
++static_assert(sizeof(MtaVertexV1) == 8 && sizeof(MtaPositionV1) == 12);
++static_assert(sizeof(void*) != 4 || (sizeof(MtaPolygonBatchV1) == 40 && sizeof(MtaPolygonProviderV1) == 12));
++#endif

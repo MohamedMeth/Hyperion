@@ -1,0 +1,340 @@
+--- a/Client/mods/deathmatch/logic/CStreamOrder.h
++++ b/Client/mods/deathmatch/logic/CStreamOrder.h
+@@ -67,6 +67,10 @@
+         Point eye{};
+         unsigned base{}, simple{};
+         bool geometry{}, valid{};
++        std::vector<Key> prefix, combined;
++        bool combine{};
++        unsigned tracePlan{}, traceLane{};
++        bool capture{};
+         bool Calculate(Key* output) const
+         {
+             bool ok=true;
+@@ -92,6 +96,8 @@
+             if (job.geometry)
+                 job.valid=job.Calculate(job.keys.data());
+             std::sort(job.keys.begin(), job.keys.end());
++            if(job.combine)
++                std::merge(job.prefix.begin(),job.prefix.end(),job.keys.begin(),job.keys.end(),job.combined.begin());
+             if (job.sample.id)
+                 job.sample.finished = Counter();
+             job.ready.store(true, std::memory_order_release);
+@@ -255,7 +261,92 @@
+         bool pending{}, used{};
+         LONGLONG end{};
+     };
+-    Lane lanes[2];
++    static constexpr unsigned Width=sizeof(DWORD_PTR)*8;
++    Lane lanes[Width];
++    std::vector<Key> scratch;
++    unsigned physical{}, selected{2}, executing{2};
++    bool scaleEnabled{}, recording{};
++    unsigned measurePlan{};
++    struct Cost
++    {
++        unsigned options[Width+2]{}, count{}, next{}, best{}, round{}, probes{}, settle{}, bucket{};
++        long long sums[Width+2]{}, score[Width+2]{};
++        unsigned samples[Width+2]{}, misses[Width+2]{};
++    } tuner;
++    unsigned Physical()
++    {
++        DWORD_PTR mask{}, system{};
++        if(!GetProcessAffinityMask(GetCurrentProcess(),&mask,&system))return 0;
++        SYSTEM_LOGICAL_PROCESSOR_INFORMATION info[256]{};
++        DWORD bytes=sizeof(info);
++        if(!GetLogicalProcessorInformation(info,&bytes))return 0;
++        unsigned count=0;
++        for(unsigned i=0;i<bytes/sizeof(*info);++i)
++            if(info[i].Relationship==RelationProcessorCore && (info[i].ProcessorMask&mask)) ++count;
++        return count;
++    }
++    unsigned Budget(size_t n)
++    {
++        // Refresh process eligibility periodically. One physical core stays available to the owner.
++        if(!physical || !(detail.large%1024)) physical=Physical();
++        return (std::min)(physical?physical-1:0u,unsigned(n/640)-1);
++    }
++    unsigned Choose(unsigned limit,size_t n)
++    {
++        if(selected) return selected%100<=limit ? selected : limit;
++        auto& t=tuner;
++        if(!t.count || t.bucket!=unsigned(n/2048) || t.count!=limit+(limit>=2)+(limit>=4))
++        {
++            t={};t.bucket=unsigned(n/2048);
++            t.options[t.count++]=(std::min)(limit,2u);
++            if(limit>=2) t.options[t.count++]=102;
++            for(unsigned i=1;i<=limit;++i) if(i!=t.options[0]) t.options[t.count++]=i;
++            if(limit>=4)t.options[t.count++]=104;
++        }
++        return t.options[t.settle?t.best:t.next];
++    }
++    void Observe(long long elapsed, bool missed)
++    {
++        auto& t=tuner;
++        if(selected || !t.count || verifyOrder) return;
++        if(t.settle)
++        {
++            if(missed) ++t.probes;
++            if(!--t.settle || t.probes>=16)t={};
++            return;
++        }
++        const unsigned k=t.next;
++        t.sums[k]+=elapsed;
++        t.samples[k]++;
++        if(missed)++t.misses[k];
++        if(++t.probes<32)return;
++        t.probes=0;
++        if(++t.next<t.count)return;
++        t.next=0;
++        if(++t.round<3)return;
++        for(unsigned i=0;i<t.count;++i)
++        {
++            t.score[i]=t.sums[i]/t.samples[i];
++            if(t.misses[i]*10>t.samples[i]) t.score[i]+=t.score[i]/5;
++            if(t.score[i]*100<t.score[t.best]*98)t.best=i;
++        }
++        t.settle=4096;
++    }
++public:
++    struct Event {unsigned plan,lane,owner,worker; long long start,finish; bool used;};
++    std::vector<Event> events;
++    unsigned chosen[Width+1]{}, mergedJobs{}, groupPulses{}, slowPath{}, delegated{};
++    void Scale(unsigned choice, bool capture=false)
++    {
++        scaleEnabled=true;selected=choice;tuner={};recording=capture;measurePlan=choice;
++        if(capture && !events.capacity())
++        {
++            try{events.reserve(90000);}catch(const std::bad_alloc&){recording=false;}
++        }
++    }
++    unsigned Selected()const{return executing;}
++    unsigned Cores()const{return physical;}
++private:
+     unsigned pipeline{}; // 1 = fused serial, 2 = one lane, 3 = adaptive two-lane ceiling
+     bool verifyOrder{};
+     std::vector<Key> merged;
+@@ -267,6 +358,8 @@
+         const auto& s = lane.task.sample;
+         stats.workerElapsed += s.finished - s.started;
+         ++stats.completed;
++        if(lane.task.capture && events.size()<events.capacity())
++            events.push_back({lane.task.tracePlan,lane.task.traceLane,s.owner,s.worker,s.started,s.finished,lane.used});
+         stats.last = s;
+         stats.last.end = lane.end;
+         stats.last.accepted = lane.used;
+@@ -310,6 +403,10 @@
+     {
+         auto& task = lane.task;
+         task.geometry=geometry;
++        task.capture=recording;
++        task.tracePlan=measurePlan;
++        task.traceLane=unsigned(&lane-lanes);
++        if(!geometry)task.combine=false;
+         task.base=static_cast<unsigned>(from);
+         if (!geometry) std::copy(keys.begin() + from, keys.begin() + to, task.keys.begin());
+         task.sample = {};
+@@ -356,30 +453,69 @@
+     void Geometry(List& active, Less less, Point eye, Prepare prepare, Publish publish, Local local)
+     {
+         const size_t n=active.size();
+-        if (n<4096 || n>32768 || Slots()!=2 || !Available(lanes[0]) || !Available(lanes[1]))
++        if(n<4096 || n>32768 || !pipeline)
+             return UpdateAndSort(active,less,local);
+-        const size_t limit[]={0,n*2/5,n*2/3,n};
++        const auto began=Counter();
++        const unsigned budget=scaleEnabled?Budget(n):Slots();
++        if(scaleEnabled && !budget)
++        {
++            const auto prior=pipeline;
++            pipeline=1;
++            UpdateAndSort(active,less,local);
++            pipeline=prior;
++            return;
++        }
++        if(!budget || (!scaleEnabled && budget<2))
++            return UpdateAndSort(active,less,local);
++        const unsigned plan=scaleEnabled?Choose(budget,n):2u;
++        executing=plan;
++        const unsigned width=plan%100;
++        if(!width || width>=Width) return UpdateAndSort(active,less,local);
++        for(unsigned j=0;j<width;++j)
++        {
++            if(!Available(lanes[j]))
++            {
++                ++slowPath;
++                UpdateAndSort(active,less,local);
++                Observe(Counter()-began,true);
++                return;
++            }
++        }
++        size_t limit[Width+1]{};
++        for(unsigned k=1;k<=width;++k)limit[k]=n*k/(width+1);
++        if(width==2)limit[1]=n*2/5;
++        const bool combine=plan==102;
++        const bool grouped=plan==104;
+         List reference;
+         try
+         {
+-            nodes.resize(n); keys.resize(n); merged.resize(limit[2]);
+-            for (unsigned j=0;j<2;++j)
++            nodes.resize(n); keys.resize(n); merged.resize(limit[width]);
++            if(width>2)scratch.resize(limit[width]);
++            if(combine)
++            {
++                lanes[1].task.prefix.resize(limit[1]);
++                lanes[1].task.combined.resize(limit[width]);
++            }
++            for (unsigned j=0;j<width;++j)
+             {
+                 auto& job=lanes[j].task;
+                 job.points.resize(limit[j+1]-limit[j]);
+                 job.keys.resize(job.points.size());
+-                job.eye=eye; job.simple=0;
++                job.eye=eye; job.simple=0; job.combine=false;
+             }
+             if (verifyOrder) reference=active;
+         }
+         catch (const std::bad_alloc&){return UpdateAndSort(active,less,local);}
++        ++chosen[width];
++        if(grouped)++groupPulses;
++        if(combine)++delegated;
+         ownerBegin=Counter();
+         unsigned long long cycles{};
+         QueryThreadCycleTime(GetCurrentThread(),&cycles);
+         ++stats.calls; ++detail.large;
+         stats.peak=(std::max)(stats.peak,unsigned(n));
+         auto it=active.begin();
+-        for (unsigned j=0;j<2;++j)
++        for (unsigned j=0;j<width;++j)
+         {
+             auto& job=lanes[j].task;
+             for (size_t i=limit[j];i<limit[j+1];++i,++it)
+@@ -389,10 +525,19 @@
+                 pt=prepare(*it,verifyOrder);
+                 job.simple+=pt.simple;
+             }
++            // The second callback may merge a private copy, never another lane's live storage.
++            if(combine && j==1 && lanes[0].task.ready.load(std::memory_order_acquire))
++            {
++                auto& prev=lanes[0].task;
++                std::copy(prev.keys.begin(),prev.keys.end(),job.prefix.begin());
++                job.combine=true;
++            }
++            if(grouped && !(j&1))continue;
++            if(grouped)SubmitLane(lanes[j-1],limit[j-1],limit[j],true);
+             SubmitLane(lanes[j],limit[j],limit[j+1],true);
+         }
+         bool valid=true;
+-        for (size_t i=limit[2];i<n;++i,++it)
++        for (size_t i=limit[width];i<n;++i,++it)
+         {
+             nodes[i]=it;
+             local(*it);
+@@ -404,10 +549,10 @@
+         }
+         const auto split=Counter();
+         detail.readTicks+=split-ownerBegin;
+-        std::sort(keys.begin()+limit[2],keys.end());
+-        bool ready[2]{};
+-        const Key* part[2]{};
+-        for (unsigned j=0;j<2;++j)
++        std::sort(keys.begin()+limit[width],keys.end());
++        bool ready[Width]{}; bool missed=false;
++        const Key* part[Width]{};
++        for (unsigned j=0;j<width;++j)
+         {
+             auto& job=lanes[j].task;
+             ready[j]=job.ready.load(std::memory_order_acquire);
+@@ -419,6 +564,7 @@
+             }
+             else
+             {
++                missed=true;
+                 // Concurrent reads of immutable inputs only. Never wait or inspect unfinished output.
+                 valid &= job.Calculate(keys.data()+limit[j]);
+                 std::sort(keys.begin()+limit[j],keys.begin()+limit[j+1]);
+@@ -437,8 +583,8 @@
+                 }
+             }
+         }
+-        ++detail.both;
+-        if(ready[0] && ready[1] && valid)
++        if(width>=2) ++detail.both;
++        if(width>=2 && ready[0] && ready[1] && valid)
+         {
+             ++detail.acceptedPairs;
+             const auto& x=lanes[0].task.sample;
+@@ -446,7 +592,7 @@
+             const auto d=(std::min)(x.finished,y.finished)-(std::max)(x.started,y.started);
+             if(d>0 && x.worker!=y.worker){++detail.overlap; detail.sharedTicks+=d;}
+         }
+-        for (unsigned j=0;j<2;++j)
++        for (unsigned j=0;j<width;++j)
+         {
+             auto& job=lanes[j].task;
+             if (ready[j] && valid) detail.pointUsed+=job.simple;
+@@ -456,7 +602,7 @@
+         if(!valid)
+         {
+             if(!verifyOrder)
+-                for (unsigned j=0;j<2;++j)
++                for (unsigned j=0;j<width;++j)
+                     for(size_t i=limit[j];i<limit[j+1];++i)
+                         publish(*nodes[i],lanes[j].task.points[i-limit[j]].Distance(eye));
+             ++detail.invalid; ++stats.stock;
+@@ -465,12 +611,40 @@
+             return;
+         }
+         ++stats.compact;
+-        std::merge(part[0],part[0]+limit[1],part[1],part[1]+(limit[2]-limit[1]),merged.begin());
+-        size_t a=0,b=limit[2];
+-        while(a<limit[2] || b<n)
+-        {
+-            const bool prefix=b==n || (a<limit[2] && merged[a]<keys[b]);
+-            const Key k=prefix ? merged[a++] : keys[b++];
++        const Key* front=part[0];
++        if(combine && ready[1] && lanes[1].task.combine)
++        {
++            front=lanes[1].task.combined.data();
++            ++mergedJobs;
++        }
++        else if(width==2)
++        {
++            std::merge(part[0],part[0]+limit[1],part[1],part[1]+(limit[width]-limit[1]),merged.begin());
++            front=merged.data();
++        }
++        else if(width>2)
++        {
++            // Pairwise merges reduce the number of full prefix scans to ceil(log2(width)).
++            Key* dest=merged.data();
++            for(unsigned stride=1;stride<width;stride*=2)
++            {
++                for(unsigned j=0;j<width;j+=stride*2)
++                {
++                    const unsigned mid=(std::min)(j+stride,width);
++                    const unsigned last=(std::min)(j+stride*2,width);
++                    if(mid==last)std::copy_n(part[j],limit[last]-limit[j],dest+limit[j]);
++                    else std::merge(part[j],part[j]+(limit[mid]-limit[j]),part[mid],part[mid]+(limit[last]-limit[mid]),dest+limit[j]);
++                    part[j]=dest+limit[j];
++                }
++                dest=dest==merged.data()?scratch.data():merged.data();
++            }
++            front=part[0];
++        }
++        size_t a=0,b=limit[width];
++        while(a<limit[width] || b<n)
++        {
++            const bool prefix=b==n || (a<limit[width] && front[a]<keys[b]);
++            const Key k=prefix ? front[a++] : keys[b++];
+             auto node=nodes[std::uint32_t(k)];
+             if(prefix && !verifyOrder)
+             {
+@@ -490,6 +664,7 @@
+         if(QueryThreadCycleTime(GetCurrentThread(),&after) && after>=cycles) stats.cycles+=after-cycles;
+         detail.finishTicks+=Counter()-split;
+         stats.elapsed+=Counter()-ownerBegin;
++        Observe(Counter()-began,missed);
+     }
+     bool Fused() const { return pipeline != 0; }
+     static LONGLONG Timestamp() { return Counter(); }

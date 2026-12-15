@@ -1,0 +1,43 @@
+--- a/Client/mods/deathmatch/logic/CClientManager.cpp
++++ b/Client/mods/deathmatch/logic/CClientManager.cpp
+@@ -16,6 +16,12 @@
+ 
+ extern void HyperionSpatialReset();
+ extern void HyperionSpatialReport();
++extern void HyperionRestReset();
++extern void HyperionRestReport();
++extern void HyperionZoneReset();
++extern void HyperionZoneReport();
++static unsigned worldMode{};
++unsigned HyperionWorldMode(){return worldMode;}
+ static unsigned activePath=0;
+ unsigned HyperionPathMode(){return activePath;}
+ 
+@@ -52,6 +58,14 @@
+             activePath=streamOption=="10"?3u:streamOption=="11"?5u:streamOption=="12"?1u:4u;
+         }
+     }
++    // Freeze collision and traversal flags per manager. Zero preserves prior behavior.
++    worldMode = 0;
++    HyperionZoneReset();
++    HyperionRestReset();
++    int worldRequest = 0;
++    if (streamOption == "11" && g_pCore->GetCVars() && g_pCore->GetCVars()->Get("hyperion_world", worldRequest)
++        && ((worldRequest > 0 && worldRequest <= 15) || worldRequest == 143))
++        worldMode = static_cast<unsigned>(worldRequest);
+     if (m_StreamOrder.Enabled())
+     {
+         for (auto* streamer :
+@@ -101,6 +115,12 @@
+ CClientManager::~CClientManager()
+ {
+     m_bBeingDeleted = true;
++    if (worldMode)
++    {
++        HyperionRestReport();
++        HyperionZoneReport();
++        worldMode = 0;
++    }
+     m_StreamOrder.Drain();
+     if (activePath)
+     {

@@ -1,0 +1,24 @@
+diff --git a/Client/mods/deathmatch/logic/CClientVehicle.h b/Client/mods/deathmatch/logic/CClientVehicle.h
+index 99c00b46..054899b5 100644
+--- a/Client/mods/deathmatch/logic/CClientVehicle.h
++++ b/Client/mods/deathmatch/logic/CClientVehicle.h
+@@ -13,6 +13,10 @@ class CClientVehicle;
+ 
+ #pragma once
+ 
++#include <game/CBikeHandlingEntry.h>
++#include <game/CBoatHandlingEntry.h>
++#include <game/CFlyingHandlingEntry.h>
++#include <game/CHandlingEntry.h>
+ #include <game/CPlane.h>
+ #include <game/CVehicle.h>
+ #include <game/CModelInfo.h>
+@@ -27,8 +31,6 @@ class CClientVehicle;
+ #include "CVehicleUpgrades.h"
+ #include "CClientModel.h"
+ 
+-class CBikeHandlingEntry;
+-class CBoatHandlingEntry;
+ class CClientProjectile;
+ 
+ #define INVALID_PASSENGER_SEAT 0xFF

@@ -1,0 +1,738 @@
+--- a/Client/mods/deathmatch/logic/CClientColManager.cpp
++++ b/Client/mods/deathmatch/logic/CClientColManager.cpp
+@@ -10,11 +10,156 @@
+ 
+ #include "StdInc.h"
+ 
++#include "WorldPolygon.h"
++extern unsigned HyperionWorldMode();
++namespace
++{
++    WorldTask worldJob;
++    unsigned long long polygonEpoch{};
++    bool rejected{};
++    unsigned depth{};
++    struct Depth
++    {
++        Depth(){++depth;}
++        ~Depth(){--depth;}
++    };
++    struct Stats
++    {
++        unsigned calls{}, eligible{}, sent{}, taken{}, late{}, busy{}, errors{}, changed{};
++        unsigned long long points{}, consumed{}, comparisons{}, snapshot{}, total{}, hits{}, raw{}, serial{}, tasks{}, overlap{};
++    } poly;
++    struct ZoneBatch
++    {
++        unsigned mode{};
++        unsigned long long epoch{};
++        long long start{}, request{}, complete{};
++        bool direct{}, issued{}, acquired{};
++        unsigned callbacks{};
++        std::vector<int> mapping;
++        void Prepare(CClientColShape* shape, const CSphere& sphere, const CClientEntityResult& entries)
++        {
++            if(shape->GetShapeType()!=COLSHAPE_POLYGON || depth!=1)return;
++            start=WorldTask::Time();
++            ++poly.calls;
++            mode=HyperionWorldMode();
++            poly.raw+=entries.size();
++            auto* zone=static_cast<CClientColPolygon*>(shape);
++            if(rejected || !(mode&10u) || entries.size()<384 || entries.size()>32768 || zone->CountPoints()<16 || zone->CountPoints()>1024)return;
++            ++poly.eligible;
++            if(!worldJob.ready.load(std::memory_order_acquire)){++poly.busy;return;}
++            epoch=polygonEpoch;
++            try
++            {
++                auto& job=worldJob;
++                auto& p=job.polygon;
++                p.cx=sphere.vecPosition.fX;p.cy=sphere.vecPosition.fY;p.radius=sphere.fRadius;
++                if(!std::isfinite(p.radius) || p.radius<=0 || !std::isfinite(p.cy) || !std::isfinite(p.cx))return;
++                zone->GetHeight(p.floor,p.ceil);
++                p.outline.clear();
++                p.outline.reserve(zone->CountPoints());
++                for(auto i=zone->IterBegin();i!=zone->IterEnd();++i)
++                {
++                    if(!std::isfinite(i->fX)||!std::isfinite(i->fY))return;
++                    p.outline.push_back({i->fX,i->fY});
++                }
++                p.useIndex=(mode&2u)!=0;
++                if(mode&8u)
++                {
++                    job.input.clear();job.input.reserve(entries.size());
++                    // Map the pointer on the owner only. Workers see copied coordinates, never live entities.
++                    mapping.resize(entries.size());
++                    for(size_t i=0;i<entries.size();++i)
++                    {
++                        auto* e=entries[i];
++                        if(e->GetType()!=CCLIENTOBJECT || !e->GetParent())continue;
++                        auto v=static_cast<CClientObject*>(e)->GetStreamPosition();
++                        job.input.push_back({{v.fX,v.fY,v.fZ},unsigned(i)});
++                        mapping[i]=int(job.input.size());
++                    }
++                    if(job.input.size()<384)return;
++                    job.hits.resize(job.input.size());
++                    request=WorldTask::Time();
++                    issued=job.Submit();
++                    if(issued){++poly.sent;poly.points+=job.input.size();}
++                }
++                else
++                {
++                    p.Build();
++                    direct=true;
++                }
++            }
++            catch(const std::bad_alloc&){direct=false;issued=false;}
++            poly.snapshot+=WorldTask::Time()-start;
++        }
++        void Acquire()
++        {
++            if(!issued)return;
++            complete=WorldTask::Time();
++            acquired=worldJob.ready.load(std::memory_order_acquire) && worldJob.valid;
++            if(!acquired){++poly.late;return;}
++            poly.tasks+=worldJob.end-worldJob.begin;
++            poly.overlap+=worldJob.end-worldJob.begin;
++        }
++        bool Test(CClientColShape* shape,int slot,const CVector& v)
++        {
++            bool answer=false;
++            if((!direct && (!acquired || !slot)) || rejected || epoch!=polygonEpoch)
++                return shape->DoHitDetection(v,0.0f);
++            if(direct)
++            {
++                answer=worldJob.polygon.Hit({v.fX,v.fY,v.fZ});
++                ++poly.serial;
++            }
++            else
++            {
++                const auto& pos=worldJob.input[slot-1].p;
++                if(v.fX!=pos.x || v.fY!=pos.y || v.fZ!=pos.z)
++                {
++                    ++poly.changed;
++                    return shape->DoHitDetection(v,0.0f);
++                }
++                answer=worldJob.hits[slot-1]!=0;
++                ++callbacks;
++            }
++            if(mode&128u)
++            {
++                const bool reference=shape->DoHitDetection(v,0.0f);
++                ++poly.comparisons;
++                if(answer!=reference){++poly.errors;rejected=true;}
++                return reference;
++            }
++            if(!direct)++poly.consumed;
++            return answer;
++        }
++        void Report()
++        {
++            if(!start)return;
++            poly.total+=WorldTask::Time()-start;
++            if(acquired && callbacks)
++            {
++                ++poly.taken;
++                if(mode&64u)
++                    g_pCore->GetConsole()->Printf("[World:job] mode=%u owner=%lu worker=%lu submit=%lld start=%lld finish=%lld collect=%lld used=%u",
++                       mode,GetCurrentThreadId(),worldJob.tid,request,worldJob.begin,worldJob.end,complete,callbacks);
++            }
++        }
++    };
++}
++void HyperionPolygonChanged(){++polygonEpoch;}
++void HyperionZoneReset(){poly={};}
++void HyperionZoneReport()
++{
++    if(g_pCore && g_pCore->GetConsole())
++        g_pCore->GetConsole()->Printf("[World:zone] calls=%u eligible=%u sent=%u taken=%u late=%u busy=%u errors=%u changed=%u points=%llu consumed=%llu compared=%llu snapshot=%llu total=%llu hits=%llu raw=%llu serial=%llu tasks=%llu rejected=%u",
++        poly.calls,poly.eligible,poly.sent,poly.taken,poly.late,poly.busy,poly.errors,poly.changed,poly.points,poly.consumed,poly.comparisons,poly.snapshot,poly.total,poly.hits,poly.raw,poly.serial,poly.tasks,unsigned(rejected));
++}
++
+ using std::list;
+ using std::vector;
+ 
+ CClientColManager::~CClientColManager()
+ {
++    worldJob.Drain();
+     DeleteAll();
+ }
+ 
+@@ -46,6 +191,8 @@
+     if (pShape->IsBeingDeleted() || !pShape->IsEnabled())
+         return;
+ 
++    Depth depthGuard;
++    ZoneBatch batch;
+     std::map<CClientEntity*, int> entityList;
+ 
+     // Get all entities within the sphere
+@@ -53,6 +200,7 @@
+     CClientEntityResult result;
+     GetClientSpatialDatabase()->SphereQuery(result, querySphere);
+ 
++    batch.Prepare(pShape,querySphere,result);
+     // Extract relevant types
+     for (CClientEntityResult::const_iterator it = result.begin(); it != result.end(); ++it)
+     {
+@@ -74,16 +222,17 @@
+                 break;
+             default:
+                 if (pEntity->GetParent())
+-                    entityList[pEntity] = 1;
++                    entityList[pEntity] = batch.issued ? batch.mapping[it-result.begin()] : 0;
+         }
+     }
+ 
+     // Add existing colliders, so they can be disconnected if required
+     for (CFastList<CClientEntity*>::const_iterator it = pShape->CollidersBegin(); it != pShape->CollidersEnd(); ++it)
+     {
+-        entityList[*it] = 1;
+-    }
+-
++        entityList.emplace(*it,0);
++    }
++
++    batch.Acquire();
+     // Test each entity against the colshape
+     for (std::map<CClientEntity*, int>::const_iterator it = entityList.begin(); it != entityList.end(); ++it)
+     {
+@@ -92,9 +241,11 @@
+         pEntity->GetPosition(vecPosition);
+ 
+         // Collided?
+-        bool bHit = pShape->DoHitDetection(vecPosition, 0.0f);
++        bool bHit = batch.Test(pShape,it->second,vecPosition);
++        if(batch.start)poly.hits+=bHit;
+         HandleHitDetectionResult(bHit, pShape, pEntity);
+     }
++    batch.Report();
+ }
+ 
+ //
+--- a/Client/mods/deathmatch/logic/CClientColPolygon.cpp
++++ b/Client/mods/deathmatch/logic/CClientColPolygon.cpp
+@@ -10,6 +10,7 @@
+  *****************************************************************************/
+ 
+ #include "StdInc.h"
++extern void HyperionPolygonChanged();
+ 
+ CClientColPolygon::CClientColPolygon(CClientManager* pManager, ElementID ID, const CVector2D& vecPosition) : ClassInit(this), CClientColShape(pManager, ID)
+ {
+@@ -59,6 +60,7 @@
+ 
+ void CClientColPolygon::SetPosition(const CVector& vecPosition)
+ {
++    HyperionPolygonChanged();
+     CVector vecDifference = m_vecPosition - vecPosition;
+ 
+     for (unsigned int i = 0; i < m_Points.size(); i++)
+@@ -74,6 +76,7 @@
+ 
+ bool CClientColPolygon::AddPoint(CVector2D vecPoint)
+ {
++    HyperionPolygonChanged();
+     m_Points.push_back(vecPoint);
+     CalculateRadius(vecPoint);
+     return true;
+@@ -81,6 +84,7 @@
+ 
+ bool CClientColPolygon::AddPoint(CVector2D vecPoint, unsigned int uiPointIndex)
+ {
++    HyperionPolygonChanged();
+     if (uiPointIndex > m_Points.size())
+         return false;
+ 
+@@ -92,6 +96,7 @@
+ 
+ bool CClientColPolygon::RemovePoint(unsigned int uiPointIndex)
+ {
++    HyperionPolygonChanged();
+     if (m_Points.size() <= 3)
+         return false;
+ 
+@@ -106,6 +111,7 @@
+ 
+ bool CClientColPolygon::SetPointPosition(unsigned int uiPointIndex, const CVector2D& vecPoint)
+ {
++    HyperionPolygonChanged();
+     if (uiPointIndex >= m_Points.size())
+         return false;
+ 
+@@ -164,6 +170,7 @@
+ 
+ bool CClientColPolygon::SetHeight(float fFloor, float fCeil)
+ {
++    HyperionPolygonChanged();
+     if (m_fFloor == fFloor && m_fCeil == fCeil)
+         return false;
+ 
+--- a/Client/mods/deathmatch/logic/CClientStreamer.cpp
++++ b/Client/mods/deathmatch/logic/CClientStreamer.cpp
+@@ -12,7 +12,59 @@
+ #include <cstdint>
+ #include <xmmintrin.h>
+ extern unsigned HyperionPathMode();
++extern unsigned HyperionWorldMode();
+ using std::list;
++
++namespace
++{
++    // The streamer and its callbacks run exclusively on the owner.
++    struct RestMetrics
++    {
++        unsigned calls{}, eligible{}, cuts{}, invalidated{}, mismatches{};
++        unsigned long long skipped{}, verified{};
++    };
++    RestMetrics restMetrics;
++    bool        restRejected{};
++    unsigned    restDepth{}, restSequence{};
++    struct RestScope
++    {
++        unsigned entry{++restSequence};
++        RestScope() { ++restDepth; }
++        ~RestScope() { --restDepth; }
++    };
++}
++
++void HyperionRestReset()
++{
++    // Never re-enable a failed bound when changing laps.
++    restMetrics = {};
++}
++
++void HyperionRestReport()
++{
++    if (g_pCore && g_pCore->GetConsole())
++        g_pCore->GetConsole()->Printf(
++            "[H3:rest] calls=%u eligible=%u cuts=%u skipped=%llu verified=%llu invalidated=%u mismatches=%u rejected=%u",
++            restMetrics.calls, restMetrics.eligible, restMetrics.cuts, restMetrics.skipped, restMetrics.verified,
++            restMetrics.invalidated, restMetrics.mismatches, unsigned(restRejected));
++}
++
++void CClientStreamer::RecordResidency(bool resident)
++{
++    if (m_pLimitReachedFunc != &CClientObjectManager::StaticIsObjectLimitReached || m_residentBoundInvalid)
++        return;
++    if (resident ? m_residents == ~0u : m_residents == 0)
++    {
++        m_residentBoundInvalid = true;
++        restRejected = true;
++        ++restMetrics.mismatches;
++        return;
++    }
++    if (resident)
++        ++m_residents;
++    else
++        --m_residents;
++}
+ 
+ void CClientStreamer::UpdateOrderedDistances()
+ {
+@@ -464,6 +516,8 @@
+ 
+ void CClientStreamer::Restream(bool bMovedFar)
+ {
++    const RestScope restScope;
++    const bool     cleanQueue = m_ToStreamOut.empty();
+     // Avoid swap ping-pong when two candidates are almost the same distance.
+     // Distances are squared, so compare against squared hysteresis too.
+     constexpr float         swapHysteresisDistanceSq = 10.0f * 10.0f;
+@@ -503,9 +557,25 @@
+     FurthestStreamedInList.clear();
+ 
+     bool bReachedLimit = ReachedLimit();
++    // Each object's stream flag contributes at most once to the active list:
++    // both AddToSortedList and sector AddElements reject duplicate nodes.
++    // Counting all residents (including inactive sectors) is conservative.
++    const bool worldObjects = m_pLimitReachedFunc == &CClientObjectManager::StaticIsObjectLimitReached;
++    const unsigned worldMode = worldObjects ? HyperionWorldMode() : 0;
++    if (worldObjects)
++        ++restMetrics.calls;
++    bool bounded = (worldMode & 1u) && !restRejected && !m_residentBoundInvalid && cleanQueue &&
++                   bReachedLimit && !bMovedFar && restDepth == 1 && restScope.entry == restSequence &&
++                   !pAddingElement && m_pOrder && m_pOrder->Fused() && m_ActiveElements.size() >= 512;
++    const unsigned upper = m_residents;
++    const auto originalSize = m_ActiveElements.size();
++    if (bounded)
++        ++restMetrics.eligible;
++    unsigned residentsSeen = 0;
++    std::size_t visited = 0;
+     // Loop through our active elements list (they should be ordered closest to furthest)
+     list<CClientStreamElement*>::iterator iter = m_ActiveElements.begin();
+-    for (; iter != m_ActiveElements.end(); iter++)
++    for (; iter != m_ActiveElements.end(); ++iter, ++visited)
+     {
+         CClientStreamElement* pElement = *iter;
+         float                 fElementDistanceExp = pElement->GetExpDistance();
+@@ -513,6 +583,7 @@
+         // Is this element streamed in?
+         if (pElement->IsStreamedIn())
+         {
++            ++residentsSeen;
+             if (IS_VEHICLE(pElement))
+             {
+                 CClientVehicle* pVehicle = DynamicCast<CClientVehicle>(pElement);
+@@ -548,6 +619,13 @@
+             // Too far away? Use the threshold so we won't flicker load it if it's on the border moving.
+             if (fElementDistanceExp > m_fMaxDistanceThreshold)
+             {
++                // Keep scanning normally if a callback or a queued stream-out
++                // could affect the objects we have not visited yet.
++                if (bounded)
++                {
++                    bounded = false;
++                    ++restMetrics.invalidated;
++                }
+                 // Unstream it now?
+                 if (iMaxOut > 0)
+                 {
+@@ -577,6 +655,47 @@
+             // Still visit resident elements in order so their callbacks and stream-out rules are unchanged.
+             if (bReachedLimit && static_cast<int>(ClosestStreamedOutList.size()) >= iMaxIn && m_pOrder && m_pOrder->Fused())
+             {
++                if (bounded && residentsSeen >= upper)
++                {
++                    bounded = false;
++                    if (restScope.entry != restSequence || originalSize != m_ActiveElements.size() ||
++                        upper != m_residents || !m_ToStreamOut.empty() || m_residentBoundInvalid || restRejected)
++                    {
++                        ++restMetrics.invalidated;
++                    }
++                    else if (residentsSeen > upper)
++                    {
++                        ++restMetrics.mismatches;
++                        restRejected = true;
++                    }
++                    else
++                    {
++                        ++restMetrics.cuts;
++                        if (worldMode & 128u)
++                        {
++                            // Validate every item that would be skipped. Keep
++                            // the original loop and swap logic authoritative.
++                            for (auto check = iter; check != m_ActiveElements.end(); ++check)
++                            {
++                                ++restMetrics.verified;
++                                if ((*check)->IsStreamedIn())
++                                {
++                                    ++restMetrics.mismatches;
++                                    restRejected = true;
++                                }
++                            }
++                        }
++                        else
++                        {
++                            // No unvisited resident remains. No nonresident
++                            // can be appended to the already full shortlist.
++                            const auto omitted = originalSize - visited;
++                            restMetrics.skipped += omitted;
++                            m_pOrder->detail.skippedChecks += omitted;
++                            break;
++                        }
++                    }
++                }
+                 ++m_pOrder->detail.skippedChecks;
+                 continue;
+             }
+@@ -640,6 +759,7 @@
+                 else
+                 {
+                     // Stream in the new element. Don't do it instantly unless moved from far away.
++                    bounded = false;
+                     pElement->InternalStreamIn(bMovedFar);
+                     bReachedLimit = ReachedLimit();
+ 
+--- a/Client/mods/deathmatch/logic/CClientStreamElement.cpp
++++ b/Client/mods/deathmatch/logic/CClientStreamElement.cpp
+@@ -32,6 +32,8 @@
+ 
+ CClientStreamElement::~CClientStreamElement()
+ {
++    if (m_bStreamedIn)
++        m_pStreamer->RecordResidency(false);
+     m_pStreamer->RemoveElement(this);
+ }
+ 
+@@ -67,6 +69,10 @@
+     if (m_bStreamedIn)
+     {
+         StreamOut();
++        // StreamOut can cause nested owner callbacks. Count transitions, not
++        // requests, and preserve the original event and attachment order.
++        if (m_bStreamedIn)
++            m_pStreamer->RecordResidency(false);
+         m_bStreamedIn = false;
+         m_lastStreamOutTime = static_cast<std::uint32_t>(CClientTime::GetTime());
+ 
+@@ -97,6 +103,8 @@
+         m_bDoubleSided = IsDoubleSided();
+     SetDoubleSided(m_bDoubleSided);
+ 
++    if (!m_bStreamedIn)
++        m_pStreamer->RecordResidency(true);
+     m_bStreamedIn = true;
+     m_bAttemptingToStreamIn = false;
+ 
+--- a/Client/mods/deathmatch/logic/CClientStreamer.h
++++ b/Client/mods/deathmatch/logic/CClientStreamer.h
+@@ -51,6 +51,12 @@
+     void AddElement(CClientStreamElement* pElement);
+     void RemoveElement(CClientStreamElement* pElement);
+ 
++    // Includes residents outside the active sectors. This is maintained even
++    // while the optimization is off, as trials can switch at pulse boundaries.
++    void RecordResidency(bool resident);
++    unsigned m_residents{};
++    bool     m_residentBoundInvalid{};
++
+     void UpdateOrderedDistances();
+     void SetExpDistances(std::list<CClientStreamElement*>* pList);
+     void AddToSortedList(std::list<CClientStreamElement*>* pList, CClientStreamElement* pElement);
+--- /dev/null
++++ b/Client/mods/deathmatch/logic/WorldPolygon.h
+@@ -0,0 +1,94 @@
++#pragma once
++#include <algorithm>
++#include <atomic>
++#include <cmath>
++#include <cstring>
++#include <vector>
++#include <windows.h>
++
++// Only immutable numeric input and job-owned output cross the thread boundary.
++struct WorldPolygon
++{
++    struct Point { float x,y,z; };
++    struct Vertex { float x,y; };
++    static constexpr unsigned Bands=32;
++    std::vector<Vertex> outline;
++    float cx{},cy{},radius{},floor{},ceil{},cuts[Bands-1]{};
++    std::vector<unsigned> index[Bands];
++    bool useIndex{};
++    void Build()
++    {
++        if(!useIndex)return;
++        for(unsigned b=0;b+1<Bands;++b) cuts[b]=cy+radius*(float(b+1)*(2.f/Bands)-1.f);
++        for(auto& v:index)v.clear();
++        for(unsigned i=0,j=unsigned(outline.size())-1;i<outline.size();j=i++)
++        {
++            float y0=outline[i].y,y1=outline[j].y;
++            if(y0==y1)continue;
++            if(y0>y1)std::swap(y0,y1);
++            unsigned first=unsigned(std::lower_bound(cuts,cuts+Bands-1,y0)-cuts);
++            unsigned last=unsigned(std::lower_bound(cuts,cuts+Bands-1,y1)-cuts);
++            for(unsigned b=first;b<=last;++b)index[b].push_back(i);
++        }
++    }
++    bool Hit(Point p)const
++    {
++        const float dx=p.x-cx,dy=p.y-cy;
++        const float distance=sqrt(dx*dx+dy*dy);
++        if(!(distance<=radius)||p.z>ceil||p.z<floor)return false;
++        bool hit=false;
++        auto edge=[&](unsigned i){
++            const auto& a=outline[i];const auto& b=outline[i?i-1:outline.size()-1];
++            if((a.y<p.y && b.y>=p.y)||(b.y<p.y && a.y>=p.y))
++                if(a.x+(p.y-a.y)/(b.y-a.y)*(b.x-a.x)<p.x)hit=!hit;
++        };
++        if(useIndex)
++        {
++            const auto bucket=std::lower_bound(cuts,cuts+Bands-1,p.y)-cuts;
++            for(auto i:index[bucket])edge(i);
++        }
++        else for(unsigned i=0;i<outline.size();++i)edge(i);
++        return hit;
++    }
++};
++struct WorldTask
++{
++    struct Input {WorldPolygon::Point p; unsigned slot;};
++    std::vector<Input> input;
++    std::vector<unsigned char> hits;
++    WorldPolygon polygon;
++    PTP_WORK handle{};
++    std::atomic<bool> ready{true};
++    DWORD tid{};
++    long long begin{},end{};
++    bool valid{};
++    static long long Time(){LARGE_INTEGER t;QueryPerformanceCounter(&t);return t.QuadPart;}
++    static void CALLBACK Run(PTP_CALLBACK_INSTANCE,void* context,PTP_WORK) noexcept
++    {
++        auto& w=*static_cast<WorldTask*>(context);
++        w.tid=GetCurrentThreadId();
++        w.begin=Time();
++        w.valid=false;
++        try
++        {
++            w.polygon.Build();
++            for(size_t i=0;i<w.input.size();++i)w.hits[i]=w.polygon.Hit(w.input[i].p);
++            w.valid=true;
++        }
++        catch(...){w.valid=false;}
++        w.end=Time();
++        w.ready.store(true,std::memory_order_release);
++    }
++    bool Submit()
++    {
++        if(!handle)handle=CreateThreadpoolWork(Run,this,nullptr);
++        if(!handle)return false;
++        ready.store(false,std::memory_order_release);
++        SubmitThreadpoolWork(handle);
++        return true;
++    }
++    void Drain()
++    {
++        if(handle){WaitForThreadpoolWorkCallbacks(handle,FALSE);CloseThreadpoolWork(handle);handle=nullptr;}
++    }
++};
+--- a/Client/core/CClientVariables.cpp
++++ b/Client/core/CClientVariables.cpp
+@@ -278,6 +278,7 @@
+     DEFAULT("hyperion_stream_order", 0);
+     DEFAULT("hyperion_render_cache", 0);
+     DEFAULT("hyperion_texture_usage", 0);
++    DEFAULT("hyperion_world", 0);
+ 
+     if (!Exists("nick"))
+     {
+--- a/Client/game_sa/CRenderWareSA.ShaderMatching.h
++++ b/Client/game_sa/CRenderWareSA.ShaderMatching.h
+@@ -257,6 +257,20 @@
+ class CMatchChannelManager
+ {
+ public:
++    // Each channel manager owns its counters. No engine pointers are retained.
++    struct SWorldShaderStats
++    {
++        int      mode{};
++        unsigned calls{}, emptyWorld{}, emptyTexture{}, bypassed{}, compared{}, errors{}, pending{}, matched{};
++        bool     retired{};
++    } worldShader;
++
++    // Pending changes must pass through the original lookup so the normal
++    // matching queues are flushed at exactly the original point.
++    bool HasQueuedMatches() const { return m_bChangesPending; }
++    bool HasNoChannels() const { return m_CreatedChannelList.empty() && m_ChannelUsageMap.empty(); }
++    void PulseWorldShader(int mode);
++
+     void AppendAdditiveMatch(CSHADERDUMMY* pShaderData, CClientEntityBase* pClientEntity, const SString& strTextureNameMatch, float fShaderPriority,
+                              bool bShaderLayered, int iTypeMask, uint uiShaderCreateTime, bool bShaderUsesVertexShader, bool bAppendLayers);
+     void AppendSubtractiveMatch(CSHADERDUMMY* pShaderData, CClientEntityBase* pClientEntity, const SString& strTextureNameMatch);
+--- a/Client/game_sa/CRenderWareSA.ShaderSupport.cpp
++++ b/Client/game_sa/CRenderWareSA.ShaderSupport.cpp
+@@ -166,6 +166,12 @@
+ ////////////////////////////////////////////////////////////////
+ void CRenderWareSA::PulseWorldTextureWatch()
+ {
++    int worldFlags = 0;
++    if (g_pCore && g_pCore->GetCVars() && g_pCore->GetCVars()->Get("hyperion_world", worldFlags) && worldFlags >= 0)
++        m_pMatchChannelManager->PulseWorldShader(worldFlags);
++    else
++        m_pMatchChannelManager->PulseWorldShader(0);
++
+     UpdateModuleTickCount64();
+     UpdateDisableGTAVertexShadersTimer();
+ 
+@@ -427,9 +433,58 @@
+ //
+ //
+ ////////////////////////////////////////////////////////////////
++void CMatchChannelManager::PulseWorldShader(int flags)
++{
++    auto& stats = worldShader;
++    int mode = (flags & 128) ? 1 : ((flags & 4) ? 2 : 0);
++#if defined(SHADER_DEBUG_CHECKS) || defined(SHADER_DEBUG_OUTPUT)
++    mode = 0;  // Preserve the upstream random debug checks and diagnostics.
++#endif
++    if (stats.retired)
++        mode = 0;
++    if (stats.mode == mode)
++        return;
++    if (stats.mode)
++    {
++        WriteDebugEvent(SString("HWorldShader mode=%d calls=%u emptyWorld=%u emptyTexture=%u bypassed=%u compared=%u errors=%u pending=%u matched=%u",
++                                stats.mode, stats.calls, stats.emptyWorld, stats.emptyTexture, stats.bypassed, stats.compared, stats.errors,
++                                stats.pending, stats.matched));
++    }
++    const bool retired = stats.retired;
++    stats = {};
++    stats.mode = mode;
++    stats.retired = retired;
++}
++
+ SShaderItemLayers* CRenderWareSA::GetAppliedShaderForD3DData(CD3DDUMMY* pD3DData)
+ {
+     m_uiReplacementRequestCounter++;
++
++    // The core has already recorded texture usage. No base or layered match
++    // is possible in an empty world. Never reuse an earlier draw's outcome.
++    auto& stats = m_pMatchChannelManager->worldShader;
++    bool  predictsEmpty = false;
++    bool  eligible = false;
++    if (stats.mode && !stats.retired)
++    {
++        ++stats.calls;
++        if (m_pMatchChannelManager->HasQueuedMatches())
++            ++stats.pending;
++        else
++        {
++            eligible = true;
++            if (m_pMatchChannelManager->HasNoChannels())
++            {
++                ++stats.emptyWorld;
++                predictsEmpty = true;
++                if (stats.mode == 2)
++                {
++                    ++stats.bypassed;
++                    return nullptr;
++                }
++            }
++        }
++    }
+ 
+     // If rendering with no texture, and doing an 3d model like render, use the 'unnamed' texinfo
+     if (pD3DData == NULL && CRenderWareSA::ms_iRenderingType == RT_NONE)
+@@ -438,12 +493,39 @@
+     STexInfo* pTexInfo = MapFindRef(m_D3DDataTexInfoMap, pD3DData);
+ 
+     if (!pTexInfo)
++    {
++        if (predictsEmpty)
++            ++stats.compared;
+         return NULL;
+-
++    }
++
++    // CalcShaderForTexAndEntity only visits this texture name's channels.
++    // Preserve entity matching, inheritance, and ped side effects on any hit.
++    if (eligible && !predictsEmpty && pTexInfo->pAssociatedTexNameInfo && pTexInfo->pAssociatedTexNameInfo->matchChannelList.empty())
++    {
++        ++stats.emptyTexture;
++        predictsEmpty = true;
++        if (stats.mode == 2)
++        {
++            ++stats.bypassed;
++            return nullptr;
++        }
++    }
+     SShaderInfoLayers* pInfoLayers = m_pMatchChannelManager->GetShaderForTexAndEntity(pTexInfo, m_pRenderingClientEntity, m_iRenderingEntityType);
+-
+-    if (!pInfoLayers->output.pBase && pInfoLayers->output.layerList.empty())
++    const bool hasLayers = pInfoLayers->output.pBase || !pInfoLayers->output.layerList.empty();
++    if (predictsEmpty)
++    {
++        ++stats.compared;
++        if (hasLayers)
++        {
++            ++stats.errors;
++            stats.retired = true;
++        }
++    }
++    if (!hasLayers)
+         return NULL;
++    if (stats.mode)
++        ++stats.matched;
+ 
+     if (m_iRenderingEntityType == TYPE_MASK_PED && pInfoLayers->output.bUsesVertexShader)
+     {

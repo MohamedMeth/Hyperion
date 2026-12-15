@@ -1,5 +1,7 @@
 # Hyperion native integration experiment
 
+See [Native Core 0.8.5](native-core-0.8.5/README.md) for the later 1.6 world-query experiment and provider proposal. The original offline experiment is documented below.
+
 This package is for local development review. No game launcher, replacement client, installer, server, injector or Desktop update is included. Test programs never attach to a game. Keep the files outside both installations. Only source and summary evidence are provided here. Build the offline programs locally.
 
 ## Decision

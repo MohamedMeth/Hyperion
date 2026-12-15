@@ -1,0 +1,745 @@
+--- a/Client/mods/deathmatch/logic/CStreamOrder.h
++++ b/Client/mods/deathmatch/logic/CStreamOrder.h
+@@ -44,11 +44,42 @@
+         QueryPerformanceCounter(&now);
+         return now.QuadPart;
+     }
++public:
++    struct Point
++    {
++        float x,y,z;
++        bool simple;
++        // Complex elements retain the exact result of the owner's getter in x.
++        float Distance(const Point& eye) const
++        {
++            if (!simple) return x;
++            const float dx=x-eye.x, dy=y-eye.y, dz=z-eye.z;
++            return dx*dx + dy*dy + dz*dz;
++        }
++    };
++private:
+     struct Job
+     {
+         std::atomic<bool> ready{true};
+         std::vector<Key>  keys;
+         Sample            sample;
++        std::vector<Point> points;
++        Point eye{};
++        unsigned base{}, simple{};
++        bool geometry{}, valid{};
++        bool Calculate(Key* output) const
++        {
++            bool ok=true;
++            for (size_t i=0;i<points.size();++i)
++            {
++                const float x=points[i].Distance(eye);
++                std::uint32_t bits;
++                std::memcpy(&bits,&x,4);
++                if (bits>=0x7f800000u || (bits && bits<0x00800000u)) ok=false;
++                output[i]=(Key(bits)<<32)|(base+i);
++            }
++            return ok;
++        }
+         // Pre-allocated before submission. This is the only object visible to the callback.
+         static void CALLBACK Run(PTP_CALLBACK_INSTANCE, void* context, PTP_WORK) noexcept
+         {
+@@ -58,6 +89,8 @@
+                 job.sample.worker = GetCurrentThreadId();
+                 job.sample.started = Counter();
+             }
++            if (job.geometry)
++                job.valid=job.Calculate(job.keys.data());
+             std::sort(job.keys.begin(), job.keys.end());
+             if (job.sample.id)
+                 job.sample.finished = Counter();
+@@ -273,10 +306,12 @@
+         if (!lane.handle) lane.handle = CreateThreadpoolWork(&Job::Run, &lane.task, nullptr);
+         return lane.handle != nullptr;
+     }
+-    void SubmitLane(Lane& lane, size_t from, size_t to)
++    void SubmitLane(Lane& lane, size_t from, size_t to, bool geometry=false)
+     {
+         auto& task = lane.task;
+-        std::copy(keys.begin() + from, keys.begin() + to, task.keys.begin());
++        task.geometry=geometry;
++        task.base=static_cast<unsigned>(from);
++        if (!geometry) std::copy(keys.begin() + from, keys.begin() + to, task.keys.begin());
+         task.sample = {};
+         task.sample.id = ++stats.sent;
+         task.sample.count = static_cast<unsigned>(to-from);
+@@ -313,8 +348,149 @@
+     struct Detail
+     {
+         unsigned long long readTicks{}, finishTicks{}, restreamTicks{}, skippedChecks{}, parallelTicks{}, sharedTicks{};
++        unsigned long long pointUsed{}, pointLate{}, checked{}, wrong{};
+         unsigned large{}, both{}, overlap{}, acceptedPairs{}, earlyPublished{}, invalid{};
+     } detail;
++    // Private numeric batches only. Workers never touch list nodes, engine state or callbacks.
++    template<class Less, class Prepare, class Publish, class Local>
++    void Geometry(List& active, Less less, Point eye, Prepare prepare, Publish publish, Local local)
++    {
++        const size_t n=active.size();
++        if (n<4096 || n>32768 || Slots()!=2 || !Available(lanes[0]) || !Available(lanes[1]))
++            return UpdateAndSort(active,less,local);
++        const size_t limit[]={0,n*2/5,n*2/3,n};
++        List reference;
++        try
++        {
++            nodes.resize(n); keys.resize(n); merged.resize(limit[2]);
++            for (unsigned j=0;j<2;++j)
++            {
++                auto& job=lanes[j].task;
++                job.points.resize(limit[j+1]-limit[j]);
++                job.keys.resize(job.points.size());
++                job.eye=eye; job.simple=0;
++            }
++            if (verifyOrder) reference=active;
++        }
++        catch (const std::bad_alloc&){return UpdateAndSort(active,less,local);}
++        ownerBegin=Counter();
++        unsigned long long cycles{};
++        QueryThreadCycleTime(GetCurrentThread(),&cycles);
++        ++stats.calls; ++detail.large;
++        stats.peak=(std::max)(stats.peak,unsigned(n));
++        auto it=active.begin();
++        for (unsigned j=0;j<2;++j)
++        {
++            auto& job=lanes[j].task;
++            for (size_t i=limit[j];i<limit[j+1];++i,++it)
++            {
++                nodes[i]=it;
++                auto& pt=job.points[i-limit[j]];
++                pt=prepare(*it,verifyOrder);
++                job.simple+=pt.simple;
++            }
++            SubmitLane(lanes[j],limit[j],limit[j+1],true);
++        }
++        bool valid=true;
++        for (size_t i=limit[2];i<n;++i,++it)
++        {
++            nodes[i]=it;
++            local(*it);
++            float x=(*it)->GetExpDistance();
++            std::uint32_t bits;
++            std::memcpy(&bits,&x,4);
++            if (bits>=0x7f800000u || (bits && bits<0x00800000u)) valid=false;
++            keys[i]=(Key(bits)<<32)|i;
++        }
++        const auto split=Counter();
++        detail.readTicks+=split-ownerBegin;
++        std::sort(keys.begin()+limit[2],keys.end());
++        bool ready[2]{};
++        const Key* part[2]{};
++        for (unsigned j=0;j<2;++j)
++        {
++            auto& job=lanes[j].task;
++            ready[j]=job.ready.load(std::memory_order_acquire);
++            if (ready[j])
++            {
++                valid &= job.valid;
++                part[j]=job.keys.data();
++                if (job.sample.finished<=split) ++detail.earlyPublished;
++            }
++            else
++            {
++                // Concurrent reads of immutable inputs only. Never wait or inspect unfinished output.
++                valid &= job.Calculate(keys.data()+limit[j]);
++                std::sort(keys.begin()+limit[j],keys.begin()+limit[j+1]);
++                part[j]=keys.data()+limit[j];
++            }
++            if (verifyOrder)
++            {
++                for(size_t i=0;i<job.points.size();++i)
++                {
++                    const auto k=part[j][i];
++                    const float expected=(*nodes[std::uint32_t(k)])->GetExpDistance();
++                    std::uint32_t bits;
++                    std::memcpy(&bits,&expected,4);
++                    ++detail.checked;
++                    if(bits!=std::uint32_t(k>>32)){++detail.wrong; valid=false;}
++                }
++            }
++        }
++        ++detail.both;
++        if(ready[0] && ready[1] && valid)
++        {
++            ++detail.acceptedPairs;
++            const auto& x=lanes[0].task.sample;
++            const auto& y=lanes[1].task.sample;
++            const auto d=(std::min)(x.finished,y.finished)-(std::max)(x.started,y.started);
++            if(d>0 && x.worker!=y.worker){++detail.overlap; detail.sharedTicks+=d;}
++        }
++        for (unsigned j=0;j<2;++j)
++        {
++            auto& job=lanes[j].task;
++            if (ready[j] && valid) detail.pointUsed+=job.simple;
++            else detail.pointLate+=job.simple;
++            Resolve(lanes[j],ready[j] && valid,job.keys.size());
++        }
++        if(!valid)
++        {
++            if(!verifyOrder)
++                for (unsigned j=0;j<2;++j)
++                    for(size_t i=limit[j];i<limit[j+1];++i)
++                        publish(*nodes[i],lanes[j].task.points[i-limit[j]].Distance(eye));
++            ++detail.invalid; ++stats.stock;
++            active.sort(less);
++            if(detail.wrong) ++stats.mismatches;
++            return;
++        }
++        ++stats.compact;
++        std::merge(part[0],part[0]+limit[1],part[1],part[1]+(limit[2]-limit[1]),merged.begin());
++        size_t a=0,b=limit[2];
++        while(a<limit[2] || b<n)
++        {
++            const bool prefix=b==n || (a<limit[2] && merged[a]<keys[b]);
++            const Key k=prefix ? merged[a++] : keys[b++];
++            auto node=nodes[std::uint32_t(k)];
++            if(prefix && !verifyOrder)
++            {
++                std::uint32_t bits=std::uint32_t(k>>32);
++                float x; std::memcpy(&x,&bits,4);
++                publish(*node,x);
++            }
++            active.splice(active.end(),active,node);
++        }
++        if(verifyOrder)
++        {
++            reference.sort(less);
++            ++stats.compared;
++            if(reference!=active){++stats.mismatches;active.sort(less);}
++        }
++        unsigned long long after{};
++        if(QueryThreadCycleTime(GetCurrentThread(),&after) && after>=cycles) stats.cycles+=after-cycles;
++        detail.finishTicks+=Counter()-split;
++        stats.elapsed+=Counter()-ownerBegin;
++    }
+     bool Fused() const { return pipeline != 0; }
+     static LONGLONG Timestamp() { return Counter(); }
+     // Test rig selects an algorithm at a pulse boundary. No queued snapshot is ever adopted by a subsequent pulse.
+--- a/Client/mods/deathmatch/logic/CClientStreamer.h
++++ b/Client/mods/deathmatch/logic/CClientStreamer.h
+@@ -51,6 +51,7 @@
+     void AddElement(CClientStreamElement* pElement);
+     void RemoveElement(CClientStreamElement* pElement);
+ 
++    void UpdateOrderedDistances();
+     void SetExpDistances(std::list<CClientStreamElement*>* pList);
+     void AddToSortedList(std::list<CClientStreamElement*>* pList, CClientStreamElement* pElement);
+ 
+--- a/Client/mods/deathmatch/logic/CClientStreamer.cpp
++++ b/Client/mods/deathmatch/logic/CClientStreamer.cpp
+@@ -10,7 +10,70 @@
+ 
+ #include "StdInc.h"
+ #include <cstdint>
++#include <xmmintrin.h>
++extern unsigned HyperionPathMode();
+ using std::list;
++
++void CClientStreamer::UpdateOrderedDistances()
++{
++    using Point=CStreamOrder<CClientStreamElement>::Point;
++    const auto mode=HyperionPathMode();
++    if (!(mode&6u) || m_ActiveElements.size()<4096 || m_ActiveElements.size()>32768)
++    {
++        m_pOrder->UpdateAndSort(m_ActiveElements, CompareExpDistance, [this](CClientStreamElement* element) {
++            element->SetExpDistance(element->GetDistanceToBoundingBoxSquared(m_vecPosition));
++        });
++        return;
++    }
++    auto ahead=m_ActiveElements.begin();
++    std::advance(ahead,16);
++    auto hint=[&](){
++        if(ahead!=m_ActiveElements.end())
++        {
++            auto* p=*ahead++;
++            _mm_prefetch(reinterpret_cast<const char*>(&p->m_iCachedRadiusCounter),_MM_HINT_T0);
++            _mm_prefetch(reinterpret_cast<const char*>(&p->m_vecStreamPosition),_MM_HINT_T0);
++        }
++    };
++    auto simple=[](CClientStreamElement* e){
++        return e!=pAddingElement && e->m_iCachedRadiusCounter>0 && e->m_fCachedRadius<20.f;
++    };
++    auto local=[&](CClientStreamElement* e){
++        hint();
++        if(simple(e))
++        {
++            float x=(e->GetStreamPosition()-m_vecPosition).LengthSquared();
++            if(mode&128u)
++            {
++                auto original=e->GetDistanceToBoundingBoxSquared(m_vecPosition);
++                ++m_pOrder->detail.checked;
++                if(std::memcmp(&x,&original,4)){++m_pOrder->detail.wrong;++m_pOrder->stats.mismatches;}
++                x=original;
++            }
++            else --e->m_iCachedRadiusCounter;
++            e->SetExpDistance(x);
++        }
++        else e->SetExpDistance(e->GetDistanceToBoundingBoxSquared(m_vecPosition));
++    };
++    if(!(mode&4u))
++        return m_pOrder->UpdateAndSort(m_ActiveElements,CompareExpDistance,local);
++    auto prepare=[&](CClientStreamElement* e,bool check)->Point{
++        hint();
++        if(simple(e))
++        {
++            auto v=e->GetStreamPosition();
++            if(check) e->SetExpDistance(e->GetDistanceToBoundingBoxSquared(m_vecPosition));
++            else --e->m_iCachedRadiusCounter;
++            return {v.fX,v.fY,v.fZ,true};
++        }
++        float x=e->GetDistanceToBoundingBoxSquared(m_vecPosition);
++        e->SetExpDistance(x);
++        return {x,0,0,false};
++    };
++    m_pOrder->Geometry(m_ActiveElements,CompareExpDistance,{m_vecPosition.fX,m_vecPosition.fY,m_vecPosition.fZ,false},
++        prepare,[](CClientStreamElement* e,float x){e->SetExpDistance(x);},local);
++}
++
+ 
+ void* CClientStreamer::pAddingElement = NULL;
+ 
+@@ -177,9 +240,7 @@
+     // Update distances every frame
+     if (m_pOrder && m_pOrder->Fused())
+     {
+-        m_pOrder->UpdateAndSort(m_ActiveElements, CompareExpDistance, [this](CClientStreamElement* element) {
+-            element->SetExpDistance(element->GetDistanceToBoundingBoxSquared(m_vecPosition));
+-        });
++        UpdateOrderedDistances();
+     }
+     else
+     {
+@@ -698,9 +759,7 @@
+     m_pSector = pSector;
+     if (m_pOrder && m_pOrder->Fused())
+     {
+-        m_pOrder->UpdateAndSort(m_ActiveElements, CompareExpDistance, [this](CClientStreamElement* element) {
+-            element->SetExpDistance(element->GetDistanceToBoundingBoxSquared(m_vecPosition));
+-        });
++        UpdateOrderedDistances();
+     }
+     else
+     {
+--- a/Client/mods/deathmatch/logic/CClientModelCacheManager.cpp
++++ b/Client/mods/deathmatch/logic/CClientModelCacheManager.cpp
+@@ -9,6 +9,10 @@
+ 
+ #include "StdInc.h"
+ #include "../../../core/CModelCacheManager.h"
++
++// Private client helpers. The public spatial database API stays unchanged.
++extern long long HyperionModelQuery(CClientEntityResult&, const CSphere&);
++extern void      HyperionModelQueryEnd(long long);
+ 
+ #define PED_STREAM_IN_DISTANCE              (250)
+ #define VEHICLE_STREAM_IN_DISTANCE          (250)
+@@ -167,7 +171,7 @@
+ 
+     // Get all entities within range
+     CClientEntityResult result;
+-    GetClientSpatialDatabase()->SphereQuery(result, CSphere(m_vecCameraPos, fPedQueryRadius));
++    const auto queryStart = HyperionModelQuery(result, CSphere(m_vecCameraPos, fPedQueryRadius));
+ 
+     std::vector<CClientPed*>    pedList;
+     std::vector<CClientPlayer*> playerList;
+@@ -187,6 +191,7 @@
+         }
+     }
+ 
++    HyperionModelQueryEnd(queryStart);
+     // Compile a list of ped models which should be cached
+     std::map<ushort, float> newNeedCacheList;
+     ProcessPlayerList(newNeedCacheList, playerList, Square(PED_STREAM_IN_DISTANCE + STREAMER_STREAM_OUT_EXTRA_DISTANCE + m_fSmoothCameraSpeed * 2));
+@@ -210,7 +215,7 @@
+ 
+     // Get all entities within range
+     CClientEntityResult result;
+-    GetClientSpatialDatabase()->SphereQuery(result, CSphere(m_vecCameraPos, fVehicleQueryRadius));
++    const auto queryStart = HyperionModelQuery(result, CSphere(m_vecCameraPos, fVehicleQueryRadius));
+ 
+     std::vector<CClientVehicle*> vehicleList;
+ 
+@@ -225,6 +230,7 @@
+         }
+     }
+ 
++    HyperionModelQueryEnd(queryStart);
+     // Compile a list of vehicle models which should be cached
+     std::map<ushort, float> newNeedCacheList;
+     ProcessVehicleList(newNeedCacheList, vehicleList, Square(VEHICLE_STREAM_IN_DISTANCE + STREAMER_STREAM_OUT_EXTRA_DISTANCE + m_fSmoothCameraSpeed * 2));
+--- a/Client/mods/deathmatch/logic/CClientSpatialDatabase.cpp
++++ b/Client/mods/deathmatch/logic/CClientSpatialDatabase.cpp
+@@ -10,6 +10,73 @@
+ 
+ #include "StdInc.h"
+ #include "RTree.h"
++#include <new>
++
++extern unsigned HyperionPathMode();
++
++namespace
++{
++    // Used exclusively during the owner's model-cache pulse. Never export cached
++    // references to other users of the spatial database or to a worker.
++    struct ModelCandidate
++    {
++        CClientEntity* entity;
++        CBox           box;
++    };
++
++    struct ModelQueryStats
++    {
++        unsigned calls{}, hits{}, rebuilds{}, dropped{}, invalidations{}, verified{}, mismatches{};
++        unsigned long long ticks{}, scanned{}, delivered{}, queueItems{}, verifyTicks{};
++    };
++
++    struct ModelQueryCache
++    {
++        std::vector<ModelCandidate> actors;
++        CBox                        region;
++        bool                        valid{}, reused{}, rejected{};
++        unsigned                    cold{}, pause{};
++        ModelQueryStats             stats;
++
++        void Invalidate()
++        {
++            if (valid)
++            {
++                ++stats.invalidations;
++                actors.clear();
++                valid = false;
++            }
++        }
++    };
++
++    ModelQueryCache modelCache;
++
++    long long ModelTime()
++    {
++        LARGE_INTEGER now{};
++        QueryPerformanceCounter(&now);
++        return now.QuadPart;
++    }
++
++    bool ModelActor(CClientEntity* entity)
++    {
++        const auto t = entity->GetType();
++        return t == CCLIENTPLAYER || t == CCLIENTPED || t == CCLIENTVEHICLE;
++    }
++
++    bool ContainsXY(const CBox& a, const CBox& b)
++    {
++        return a.vecMin.fX <= b.vecMin.fX && a.vecMin.fY <= b.vecMin.fY &&
++               a.vecMax.fX >= b.vecMax.fX && a.vecMax.fY >= b.vecMax.fY;
++    }
++
++    bool OverlapsXY(const CBox& a, const CBox& b)
++    {
++        // Same inclusive 2D test as RTree::Overlap.
++        return !(a.vecMin.fX > b.vecMax.fX || b.vecMin.fX > a.vecMax.fX ||
++                 a.vecMin.fY > b.vecMax.fY || b.vecMin.fY > a.vecMax.fY);
++    }
++}
+ 
+ // Define our tree type
+ typedef RTree<CClientEntity*, float, 2> CClientEntityTree;
+@@ -88,6 +155,7 @@
+     SEntityInfo* pInfo = MapFind(m_InfoMap, pEntity);
+     if (pInfo)
+     {
++        modelCache.Invalidate();
+         m_Tree.Remove(&pInfo->box.vecMin.fX, &pInfo->box.vecMax.fX, pEntity);
+         MapRemove(m_InfoMap, pEntity);
+     }
+@@ -159,8 +227,21 @@
+ ///////////////////////////////////////////////////////////////
+ void CClientSpatialDatabaseImpl::FlushUpdateQueue()
+ {
+-    std::map<CClientEntity*, int> updateQueueCopy = m_UpdateQueue;
+-    m_UpdateQueue.clear();
++    const bool optimized = (HyperionPathMode() & 1u) && !modelCache.rejected;
++    if (optimized && m_UpdateQueue.empty())
++        return;
++    std::map<CClientEntity*, int> updateQueueCopy;
++    if (optimized)
++    {
++        // Preserve pointer order and defer reentrant updates to the next flush.
++        updateQueueCopy.swap(m_UpdateQueue);
++        modelCache.stats.queueItems += updateQueueCopy.size();
++    }
++    else
++    {
++        updateQueueCopy = m_UpdateQueue;
++        m_UpdateQueue.clear();
++    }
+     for (std::map<CClientEntity*, int>::iterator it = updateQueueCopy.begin(); it != updateQueueCopy.end(); ++it)
+     {
+         CClientEntity* pEntity = it->first;
+@@ -181,6 +262,7 @@
+                 continue;
+ 
+             // Remove old bounding box from tree
++            modelCache.Invalidate();
+             m_Tree.Remove(&pOldInfo->box.vecMin.fX, &pOldInfo->box.vecMax.fX, pEntity);
+         }
+ 
+@@ -188,6 +270,7 @@
+             continue;
+ 
+         // Add new bounding box
++        modelCache.Invalidate();
+         m_Tree.Insert(&newInfo.box.vecMin.fX, &newInfo.box.vecMax.fX, pEntity);
+ 
+         // Update info map
+@@ -219,3 +302,173 @@
+ 
+     return true;
+ }
++
++namespace
++{
++    bool PrepareModelRegion(CClientSpatialDatabaseImpl& db, const CBox& query)
++    {
++        auto& c = modelCache;
++        if (c.valid && ContainsXY(c.region, query))
++        {
++            ++c.stats.hits;
++            c.reused = true;
++            c.cold = 0;
++            return true;
++        }
++
++        // Moving actors can invalidate the tree between every pair of queries.
++        // Bound the extra work in those scenes; a cold query still runs in full.
++        if (c.pause)
++        {
++            --c.pause;
++            return false;
++        }
++        if (!c.reused && ++c.cold > 2)
++        {
++            c.pause = 15;
++            c.cold = 0;
++            return false;
++        }
++        c.reused = false;
++        c.valid = false;
++        c.actors.clear();
++        c.region = query;
++        c.region.vecMin.fX -= 256.f;
++        c.region.vecMin.fY -= 256.f;
++        c.region.vecMax.fX += 256.f;
++        c.region.vecMax.fY += 256.f;
++
++        CClientEntityResult nearby;
++        db.m_Tree.Search(&c.region.vecMin.fX, &c.region.vecMax.fX, nearby);
++        c.stats.scanned += nearby.size();
++        for (auto* entity : nearby)
++        {
++            // During model pulses the owner has finished construction. Never
++            // invoke GetType from the base destructor or queue insertion.
++            if (!ModelActor(entity))
++                continue;
++            const auto it = db.m_InfoMap.find(entity);
++            if (it == db.m_InfoMap.end())
++            {
++                c.actors.clear();
++                c.rejected = true;
++                return false;
++            }
++            // The tree stores this exact box. Recomputing from the live actor
++            // here would differ when an update is deferred or below epsilon.
++            c.actors.push_back({entity, it->second.box});
++        }
++        ++c.stats.rebuilds;
++        c.valid = true;
++        return true;
++    }
++}
++
++long long HyperionModelQuery(CClientEntityResult& result, const CSphere& sphere)
++{
++    const auto begin = ModelTime();
++    auto& db = *static_cast<CClientSpatialDatabaseImpl*>(GetClientSpatialDatabase());
++    auto& c = modelCache;
++    const auto mode = HyperionPathMode();
++    ++c.stats.calls;
++    if (!(mode & 1u) || c.rejected)
++    {
++        if (mode & 1u)
++            ++c.stats.dropped;
++        db.SphereQuery(result, sphere);
++        c.stats.scanned += result.size();
++        return begin;
++    }
++
++    // Flush exactly once, including invalid queries, just like SphereQuery.
++    db.FlushUpdateQueue();
++    if (!db.IsValidSphere(sphere))
++    {
++        ++c.stats.dropped;
++        return begin;
++    }
++    CBox query(sphere.vecPosition, fabsf(sphere.fRadius));
++    query.vecMin.fZ = query.vecMax.fZ = SPATIAL_2D_Z;
++    bool prepared = false;
++    try
++    {
++        prepared = PrepareModelRegion(db, query);
++        if (prepared)
++        {
++            // RTree::Search visits child branches in index order. Without a
++            // mutation, a contained query yields an ordered subsequence.
++            for (const auto& actor : c.actors)
++                if (OverlapsXY(query, actor.box))
++                    result.push_back(actor.entity);
++            c.stats.delivered += result.size();
++        }
++    }
++    catch (const std::bad_alloc&)
++    {
++        c.valid = false;
++        c.actors.clear();
++        c.pause = 60;
++        prepared = false;
++        result.clear();
++    }
++    if (!prepared)
++    {
++        ++c.stats.dropped;
++        db.m_Tree.Search(&query.vecMin.fX, &query.vecMax.fX, result);
++        c.stats.scanned += result.size();
++    }
++    else if (mode & 0x80u)
++    {
++        // Publish the original full result during validation; compare actor
++        // identity, order and multiplicity before processing any live getters.
++        const auto verifyStart = ModelTime();
++        CClientEntityResult reference;
++        db.m_Tree.Search(&query.vecMin.fX, &query.vecMax.fX, reference);
++        std::size_t i = 0;
++        bool same = true;
++        for (auto* entity : reference)
++        {
++            if (!ModelActor(entity))
++                continue;
++            if (i >= result.size() || result[i] != entity)
++                same = false;
++            ++i;
++        }
++        ++c.stats.verified;
++        if (!same || i != result.size())
++        {
++            ++c.stats.mismatches;
++            c.Invalidate();
++            c.rejected = true;
++        }
++        result.swap(reference);
++        c.stats.verifyTicks += ModelTime() - verifyStart;
++    }
++    return begin;
++}
++
++void HyperionModelQueryEnd(long long start)
++{
++    modelCache.stats.ticks += ModelTime() - start;
++}
++
++void HyperionSpatialReset()
++{
++    // A failed parity check remains latched until the process exits.
++    modelCache.Invalidate();
++    modelCache.reused = false;
++    modelCache.cold = modelCache.pause = 0;
++    modelCache.stats = {};
++}
++
++void HyperionSpatialReport()
++{
++    if (!g_pCore || !g_pCore->GetConsole())
++        return;
++    const auto& s = modelCache.stats;
++    g_pCore->GetConsole()->Printf(
++        "[H2:spatial] calls=%u hits=%u rebuilds=%u dropped=%u invalidations=%u verified=%u mismatches=%u "
++        "ticks=%llu scanned=%llu delivered=%llu queueItems=%llu verifyTicks=%llu rejected=%u",
++        s.calls, s.hits, s.rebuilds, s.dropped, s.invalidations, s.verified, s.mismatches,
++        s.ticks, s.scanned, s.delivered, s.queueItems, s.verifyTicks, static_cast<unsigned>(modelCache.rejected));
++}
+--- a/Client/core/CClientVariables.cpp
++++ b/Client/core/CClientVariables.cpp
+@@ -277,6 +277,7 @@
+     // Developer experiments must remain opt-in on first use and after resetting settings.
+     DEFAULT("hyperion_stream_order", 0);
+     DEFAULT("hyperion_render_cache", 0);
++    DEFAULT("hyperion_texture_usage", 0);
+ 
+     if (!Exists("nick"))
+     {
+--- a/Client/core/Graphics/CRenderItemManager.h
++++ b/Client/core/Graphics/CRenderItemManager.h
+@@ -102,6 +102,9 @@
+     bool                     m_bBackBufferCopyMaybeNeedsResize;
+     uint                     m_uiBackBufferCopyRevision;
+     CFastHashSet<CD3DDUMMY*> m_FrameTextureUsage;
++    CD3DDUMMY* m_seenTextures[64]{};
++    unsigned m_seenHits{}, m_seenCalls{}, m_seenErrors{};
++    int m_seenMode{};
+     CFastHashSet<CD3DDUMMY*> m_PrevFrameTextureUsage;
+     class CRenderWare*       m_pRenderWare;
+     CEffectCloner*           m_pEffectCloner;
+--- a/Client/core/Graphics/CRenderItemManager.cpp
++++ b/Client/core/Graphics/CRenderItemManager.cpp
+@@ -445,6 +445,19 @@
+ 
+     m_PrevFrameTextureUsage = m_FrameTextureUsage;
+     m_FrameTextureUsage.clear();
++    if (m_seenMode)
++        std::memset(m_seenTextures, 0, sizeof(m_seenTextures));
++    int requested = 0;
++    auto* vars = CClientVariables::GetSingletonPtr();
++    if (!vars || !vars->Get("hyperion_texture_usage", requested) || requested < 0 || requested > 2 || m_seenErrors)
++        requested = 0;
++    if (requested != m_seenMode)
++    {
++        if (m_seenMode)
++            WriteDebugEvent(SString("H2texture mode=%d calls=%u hits=%u errors=%u", m_seenMode, m_seenCalls, m_seenHits, m_seenErrors));
++        m_seenMode = requested;
++        m_seenHits = m_seenCalls = 0;
++    }
+ 
+     m_pEffectCloner->DoPulse();
+ 
+--- a/Client/core/Graphics/CRenderItemManager.TextureReplace.cpp
++++ b/Client/core/Graphics/CRenderItemManager.TextureReplace.cpp
+@@ -80,7 +80,28 @@
+ SShaderItemLayers* CRenderItemManager::GetAppliedShaderForD3DData(CD3DDUMMY* pD3DData)
+ {
+     // Save texture usage for later
+-    MapInsert(m_FrameTextureUsage, pD3DData);
++    // Cache only membership in this frame's set. Always perform the live shader lookup.
++    if (m_seenMode && pD3DData)
++    {
++        ++m_seenCalls;
++        auto& entry = m_seenTextures[(reinterpret_cast<uintptr_t>(pD3DData) >> 4) & 63];
++        if (entry == pD3DData)
++        {
++            ++m_seenHits;
++            if (m_seenMode == 1)
++            {
++                if (!MapContains(m_FrameTextureUsage, pD3DData)) ++m_seenErrors;
++                MapInsert(m_FrameTextureUsage, pD3DData);
++            }
++        }
++        else
++        {
++            MapInsert(m_FrameTextureUsage, pD3DData);
++            entry = pD3DData;
++        }
++    }
++    else
++        MapInsert(m_FrameTextureUsage, pD3DData);
+ 
+     return m_pRenderWare->GetAppliedShaderForD3DData(pD3DData);
+ }

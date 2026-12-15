@@ -1,0 +1,194 @@
+--- a/Client/mods/deathmatch/logic/CClientManager.cpp
++++ b/Client/mods/deathmatch/logic/CClientManager.cpp
+@@ -14,10 +14,100 @@
+ 
+ extern CClientGame* g_pClientGame;
+ 
++extern void HyperionRestReset();
++extern void HyperionRestReport();
++extern void HyperionZoneReset();
++extern void HyperionZoneReport();
++static unsigned worldMode{};
++unsigned HyperionWorldMode(){return worldMode;}
+ extern void HyperionSpatialReset();
+ extern void HyperionSpatialReport();
+ static unsigned activePath=0;
+ unsigned HyperionPathMode(){return activePath;}
++static void SetPath(unsigned path)
++{
++    activePath=5u;
++    worldMode=path;
++    HyperionZoneReset();
++    HyperionRestReset();
++    HyperionSpatialReset();
++    if(g_pCore && g_pCore->GetCVars())
++        g_pCore->GetCVars()->Set("hyperion_world",int(path));
++}
++/* Isolated matched test build only. Not included in the deployable source patch. */
++namespace {
++using TrialOrder = CStreamOrder<CClientStreamElement>;
++struct LocalStreamTrial
++{
++    bool armed{}, done{};
++    unsigned block{}, frames{};
++    LONGLONG epoch{}, begin{}, freq{}, objectTicks{}, otherPulseTicks{};
++    unsigned long long ownerCpu{}, gameCpu{}, ownerCycles{}, objectCycles{};
++    TrialOrder::Stats before{};
++    TrialOrder::Detail prev{};
++    unsigned Policy() const
++    {
++        // Nonempty actor route. Latin square after the initial validation lap.
++        constexpr unsigned plan[]={143, 0,1,4,8,2,10,15, 15,10,2,8,4,1,0, 8,1,10,0,15,2,4, 72,74,79};
++        return plan[block];
++    }
++    static unsigned long long Cpu(bool process)
++    {
++        FILETIME a{}, b{}, k{}, u{};
++        const BOOL ok=process ? GetProcessTimes(GetCurrentProcess(),&a,&b,&k,&u) : GetThreadTimes(GetCurrentThread(),&a,&b,&k,&u);
++        if(!ok) return 0;
++        return (static_cast<unsigned long long>(k.dwHighDateTime)+u.dwHighDateTime)*4294967296ULL+k.dwLowDateTime+u.dwLowDateTime;
++    }
++    static unsigned long long Cycles()
++    {
++        unsigned long long c{};
++        QueryThreadCycleTime(GetCurrentThread(),&c);
++        return c;
++    }
++    void Start(TrialOrder& order)
++    {
++        SetPath(Policy()); order.TrialPolicy(4,block==0);
++        frames=0; objectTicks=otherPulseTicks=0; objectCycles=0;
++        before=order.stats; prev=order.detail;
++        begin=TrialOrder::Timestamp();
++        ownerCpu=Cpu(false); gameCpu=Cpu(true); ownerCycles=Cycles();
++    }
++    void Step(TrialOrder& order, unsigned count)
++    {
++        if(!armed || done) return;
++        if(!epoch)
++        {
++            if(count<4608) return;
++            LARGE_INTEGER f{};QueryPerformanceFrequency(&f);freq=f.QuadPart;
++            epoch=TrialOrder::Timestamp();Start(order);return;
++        }
++        const auto end=TrialOrder::Timestamp();
++        if(end-epoch < (block+1)*10LL*freq && !order.stats.mismatches) return;
++        const auto cpu=Cpu(false)-ownerCpu, proc=Cpu(true)-gameCpu, cycles=Cycles()-ownerCycles;
++        const auto& s=order.stats;
++        const auto& m=order.detail;
++        auto console=g_pCore->GetConsole();
++        if(console)
++        {
++            console->Printf("[H16:lap] id=%u plan=%u begin=%lld end=%lld hz=%lld pulses=%u owner=%lu cpu=%llu game=%llu cycles=%llu object=%lld objectCycles=%llu rest=%llu otherPulse=%lld",
++                block,Policy(),begin,end,freq,frames,GetCurrentThreadId(),cpu,proc,cycles,objectTicks,objectCycles,m.restreamTicks-prev.restreamTicks,otherPulseTicks);
++            console->Printf("[H16:work] id=%u sent=%u used=%u late=%u cooldown=%u keys=%llu early=%u pairs=%u acceptedPairs=%u overlaps=%u overlapTicks=%llu verified=%u mismatches=%u skipped=%llu invalid=%u",
++                block,s.sent-before.sent,s.consumed-before.consumed,s.late-before.late,s.skipped-before.skipped,s.acceptedItems-before.acceptedItems,
++                m.earlyPublished-prev.earlyPublished,m.both-prev.both,m.acceptedPairs-prev.acceptedPairs,m.overlap-prev.overlap,m.sharedTicks-prev.sharedTicks,
++                s.compared-before.compared,s.mismatches,m.skippedChecks-prev.skippedChecks,m.invalid-prev.invalid);
++        }
++        HyperionSpatialReport(); HyperionRestReport(); HyperionZoneReport();
++        if(console) console->Printf("[H2:geometry] id=%u points=%llu fallback=%llu checked=%llu wrong=%llu read=%llu finish=%llu",
++            block,m.pointUsed-prev.pointUsed,m.pointLate-prev.pointLate,m.checked-prev.checked,m.wrong-prev.wrong,m.readTicks-prev.readTicks,m.finishTicks-prev.finishTicks);
++        if(s.mismatches || (block==0 && s.compared==before.compared))
++        {
++            SetPath(0);order.TrialPolicy(0,false);done=true;return;
++        }
++        if(++block==25) {SetPath(0);order.TrialPolicy(4,false);done=true;return;}
++        Start(order);
++    }
++} localTrial;
++}
+ 
+ CClientManager::CClientManager()
+ {
+@@ -30,28 +120,10 @@
+     m_pLightStreamer = new CClientStreamer(CClientPointLightsManager::IsLightsLimitReached, 600.0f, 300, 300);
+     // Freeze the local developer setting for this manager so no job crosses a policy change.
+     std::string streamOption;
+-    activePath=0;
+-    HyperionSpatialReset();
+-    if (g_pCore->GetCVars() && g_pCore->GetCVars()->Get("hyperion_stream_order",streamOption))
+-    {
+-        if (streamOption.size()==1)
+-            m_StreamOrder.Configure(streamOption[0]-'0');
+-        else if (streamOption=="14" || streamOption=="15" || streamOption=="16" ||
+-            (streamOption.size()==2 && streamOption[0]=='2' && streamOption[1]>='1' && streamOption[1]<='6'))
+-        {
+-            m_StreamOrder.Configure(8);
+-            activePath=5u;
+-            // Existing 11 remains the two-worker rollback. Only 14 profiles and chooses a width.
+-            const unsigned request=streamOption=="14"?0u:streamOption=="15"?102u:streamOption=="16"?104u:unsigned(streamOption[1]-'0');
+-            m_StreamOrder.Scale(request);
+-        }
+-        else if (streamOption=="10" || streamOption=="11" || streamOption=="12" || streamOption=="13")
+-        {
+-            // Opt-in only. Keep the old adaptive sorter and its backoff policy.
+-            m_StreamOrder.Configure(8);
+-            activePath=streamOption=="10"?3u:streamOption=="11"?5u:streamOption=="12"?1u:4u;
+-        }
+-    }
++    if (g_pCore->GetCVars() && g_pCore->GetCVars()->Get("hyperion_stream_order", streamOption) && streamOption.size() == 1)
++        m_StreamOrder.Configure(streamOption[0] - '0');
++    localTrial = {};
++    localTrial.armed = streamOption == "8";
+     if (m_StreamOrder.Enabled())
+     {
+         for (auto* streamer :
+@@ -102,12 +174,6 @@
+ {
+     m_bBeingDeleted = true;
+     m_StreamOrder.Drain();
+-    if (activePath)
+-    {
+-        HyperionSpatialReport();
+-        activePath=0;
+-        HyperionSpatialReset();
+-    }
+     ReportStreamOrder();
+ 
+     delete m_pPacketRecorder;
+@@ -231,6 +297,7 @@
+ //
+ void CClientManager::DoPulse(bool bDoStandardPulses, bool bDoVehicleManagerPulse)
+ {
++    const auto t0 = TrialOrder::Timestamp();
+     if (bDoStandardPulses)
+         m_pPacketRecorder->DoPulse();
+ 
+@@ -267,6 +334,7 @@
+             m_pPedManager->DoPulse(false);
+         }
+     }
++    localTrial.otherPulseTicks += TrialOrder::Timestamp()-t0;
+ }
+ 
+ void CClientManager::DoRender()
+@@ -297,14 +365,6 @@
+         m_StreamOrder.Policy(), stats.calls, stats.peak, stats.ordered, stats.stock, stats.compact, stats.sent, stats.consumed, stats.acceptedItems, stats.late,
+         stats.busy, stats.skipped, stats.shadowUsed, stats.compared, stats.mismatches, stats.cycles, stats.elapsed, stats.workerElapsed, stats.completed,
+         frequency.QuadPart);
+-    if (activePath)
+-    {
+-        const auto& g=m_StreamOrder.detail;
+-        if(m_StreamOrder.Cores())
+-            g_pCore->GetConsole()->Printf("[H3:scale] eligible=%u plan=%u merged=%u grouped=%u fallback=%u",
+-                m_StreamOrder.Cores(),m_StreamOrder.Selected(),m_StreamOrder.mergedJobs,m_StreamOrder.groupPulses,m_StreamOrder.slowPath);
+-        g_pCore->GetConsole()->Printf("[H2:geometry] path=%u points=%llu fallback=%llu invalid=%u",activePath,g.pointUsed,g.pointLate,g.invalid);
+-    }
+     const auto& sample = stats.last;
+     if (sample.id)
+         g_pCore->GetConsole()->Printf(
+@@ -324,7 +384,13 @@
+ 
+         // Update the streamers
+         m_pMarkerStreamer->DoPulse(vecTemp);
++        localTrial.Step(m_StreamOrder, m_pObjectStreamer->CountActiveElements());
++        const auto t0 = TrialOrder::Timestamp();
++        const auto c0 = LocalStreamTrial::Cycles();
+         m_pObjectStreamer->DoPulse(vecTemp);
++        localTrial.objectCycles += LocalStreamTrial::Cycles()-c0;
++        localTrial.objectTicks += TrialOrder::Timestamp()-t0;
++        ++localTrial.frames;
+         m_pObjectLodStreamer->DoPulse(vecTemp);
+         m_pPickupStreamer->DoPulse(vecTemp);
+         m_pPlayerStreamer->DoPulse(vecTemp);

@@ -1,0 +1,372 @@
+--- a/Client/mods/deathmatch/logic/CStreamOrder.h
++++ b/Client/mods/deathmatch/logic/CStreamOrder.h
+@@ -123,8 +123,15 @@
+     // Configure once per manager lifetime. An active queue must never change policy mid-pulse.
+     void Configure(int option)
+     {
+-        if (stats.calls || option < 0 || option > 7)
+-            return;
++        if (stats.calls || option < 0 || option > 9)
++            return;
++        if (option == 8 || option == 9)
++        {
++            pipeline = option == 8 ? 3 : 1;
++            mode = Mode::Adaptive;
++            trace = true;
++            return;
++        }
+         mode = static_cast<Mode>(option & 3);
+         trace = (option & 4) != 0;
+     }
+@@ -133,6 +140,7 @@
+     unsigned Policy() const { return static_cast<unsigned>(mode); }
+     void     Drain()
+     {
++        DrainLanes();
+         if (work)
+         {
+             WaitForThreadpoolWorkCallbacks(work, FALSE);
+@@ -205,6 +213,270 @@
+     }
+ 
+ private:
++    // Slots hold only immutable copies of numeric sort keys while in flight.
++    struct Lane
++    {
++        Job task;
++        PTP_WORK handle{};
++        unsigned misses{}, cooldown{};
++        bool pending{}, used{};
++        LONGLONG end{};
++    };
++    Lane lanes[2];
++    unsigned pipeline{}; // 1 = fused serial, 2 = one lane, 3 = adaptive two-lane ceiling
++    bool verifyOrder{};
++    std::vector<Key> merged;
++    unsigned capacity{};
++    bool capacityKnown{};
++    void HarvestLane(Lane& lane)
++    {
++        if (!lane.pending || !lane.task.ready.load(std::memory_order_acquire)) return;
++        const auto& s = lane.task.sample;
++        stats.workerElapsed += s.finished - s.started;
++        ++stats.completed;
++        stats.last = s;
++        stats.last.end = lane.end;
++        stats.last.accepted = lane.used;
++        lane.pending = false;
++    }
++    void DrainLanes()
++    {
++        for (auto& lane : lanes)
++        {
++            if (!lane.handle) continue;
++            WaitForThreadpoolWorkCallbacks(lane.handle, FALSE);
++            HarvestLane(lane);
++            CloseThreadpoolWork(lane.handle);
++            lane.handle = nullptr;
++        }
++    }
++    unsigned Slots()
++    {
++        if (!capacityKnown)
++        {
++            capacityKnown = true;
++            DWORD_PTR mask{}, system{};
++            if (GetProcessAffinityMask(GetCurrentProcess(), &mask, &system))
++            {
++                unsigned count = 0;
++                for (; mask; mask &= mask - 1) ++count;
++                capacity = count >= 8 ? 2u : count >= 4 ? 1u : 0u;
++            }
++        }
++        return (std::min)(capacity, pipeline - 1);
++    }
++    bool Available(Lane& lane)
++    {
++        HarvestLane(lane);
++        if (lane.cooldown) { --lane.cooldown; ++stats.skipped; return false; }
++        if (lane.pending) { ++stats.busy; return false; }
++        if (!lane.handle) lane.handle = CreateThreadpoolWork(&Job::Run, &lane.task, nullptr);
++        return lane.handle != nullptr;
++    }
++    void SubmitLane(Lane& lane, size_t from, size_t to)
++    {
++        auto& task = lane.task;
++        std::copy(keys.begin() + from, keys.begin() + to, task.keys.begin());
++        task.sample = {};
++        task.sample.id = ++stats.sent;
++        task.sample.count = static_cast<unsigned>(to-from);
++        task.sample.owner = GetCurrentThreadId();
++        task.sample.begin = ownerBegin;
++        lane.pending = true;
++        lane.used = false;
++        task.sample.submitted = Counter();
++        task.ready.store(false, std::memory_order_release);
++        SubmitThreadpoolWork(lane.handle);
++    }
++    void Resolve(Lane& lane, bool take, size_t count)
++    {
++        lane.used = take;
++        lane.end = Counter();
++        if (take)
++        {
++            lane.misses = 0;
++            ++stats.consumed;
++            stats.acceptedItems += count;
++        }
++        else
++        {
++            ++stats.late;
++            if (++lane.misses >= 2)
++            {
++                lane.cooldown = 60;
++                lane.misses = 0;
++            }
++        }
++        HarvestLane(lane);
++    }
++public:
++    struct Detail
++    {
++        unsigned long long readTicks{}, finishTicks{}, restreamTicks{}, skippedChecks{}, parallelTicks{}, sharedTicks{};
++        unsigned large{}, both{}, overlap{}, acceptedPairs{}, earlyPublished{}, invalid{};
++    } detail;
++    bool Fused() const { return pipeline != 0; }
++    static LONGLONG Timestamp() { return Counter(); }
++    // Test rig selects an algorithm at a pulse boundary. No queued snapshot is ever adopted by a subsequent pulse.
++    void TrialPolicy(unsigned choice, bool check)
++    {
++        Harvest();
++        for (auto& lane : lanes) HarvestLane(lane);
++        mode = choice == 0 ? Mode::Stock : Mode::Adaptive;
++        pipeline = choice >= 2 ? choice-1 : 0;
++        verifyOrder = check;
++    }
++    template<class Less, class Update>
++    void UpdateAndSort(List& active, Less less, Update update)
++    {
++        const size_t n = active.size();
++        if (!pipeline || n < 4096 || n > 32768)
++        {
++            for (auto* v : active) update(v);
++            Sort(active, less);
++            return;
++        }
++        for (auto& lane : lanes) HarvestLane(lane);
++        ownerBegin = Counter();
++        unsigned long long startCycles{};
++        QueryThreadCycleTime(GetCurrentThread(), &startCycles);
++        ++stats.calls;
++        stats.peak = (std::max)(stats.peak, static_cast<unsigned>(n));
++        ++detail.large;
++        FusedSort(active, less, update);
++        unsigned long long endCycles{};
++        if (QueryThreadCycleTime(GetCurrentThread(), &endCycles) && startCycles && endCycles >= startCycles)
++            stats.cycles += endCycles - startCycles;
++        stats.elapsed += Counter() - ownerBegin;
++    }
++private:
++    template<class Less, class Update>
++    void FusedSort(List& active, Less less, Update update)
++    {
++        const size_t n = active.size();
++        unsigned jobs = Slots();
++        if (jobs && !Available(lanes[0])) jobs = 0;
++        if (jobs == 2 && !Available(lanes[1])) jobs = 1;
++        const size_t cut = jobs == 2 ? n*2/5 : n/2;
++        const size_t tail = jobs == 2 ? n*2/3 : cut;
++        List reference;
++        try
++        {
++            nodes.resize(n);
++            keys.resize(n);
++            if (jobs) lanes[0].task.keys.resize(cut);
++            if (jobs == 2)
++            {
++                lanes[1].task.keys.resize(tail-cut);
++                merged.resize(tail);
++            }
++            if (verifyOrder) reference = active;
++        }
++        catch (const std::bad_alloc&)
++        {
++            for (auto* v : active) update(v);
++            ++stats.stock;
++            active.sort(less);
++            return;
++        }
++        bool valid = true, ordered = true;
++        unsigned issued = 0;
++        size_t i=0;
++        // Retain engine calls, cache-counter mutations and RNG consumption in exact list order.
++        for (auto it=active.begin(); it!=active.end(); ++it, ++i)
++        {
++            update(*it);
++            if (!valid) continue;
++            const float x = (*it)->GetExpDistance();
++            std::uint32_t bits;
++            std::memcpy(&bits, &x, sizeof(bits));
++            if (bits >= 0x7f800000u || (bits && bits < 0x00800000u)) { valid=false; continue; }
++            keys[i] = (Key(bits)<<32) | i;
++            nodes[i] = it;
++            if (i && keys[i] < keys[i-1]) ordered=false;
++            if (jobs && i+1 == cut && !ordered) { SubmitLane(lanes[0],0,cut); ++issued; }
++            if (jobs == 2 && issued && i+1 == tail) { SubmitLane(lanes[1],cut,tail); ++issued; }
++        }
++        const auto splitTime=Counter();
++        detail.readTicks += splitTime-ownerBegin;
++        if (!valid)
++        {
++            for (unsigned j=0;j<issued;++j) Resolve(lanes[j],false,0);
++            ++detail.invalid;
++            ++stats.stock;
++            active.sort(less);
++            return;
++        }
++        if (ordered) { ++stats.ordered; return; }
++        ++stats.compact;
++        auto publish=[&](Key k){active.splice(active.end(),active,nodes[static_cast<std::uint32_t>(k)]);};
++        if (!issued)
++        {
++            std::sort(keys.begin(),keys.end());
++            for (const Key k: keys) publish(k);
++        }
++        else
++        {
++            const size_t offset = issued == 2 ? tail : cut;
++            std::sort(keys.begin()+offset,keys.end());
++            bool ready[2]{};
++            const Key* prefix[2]{};
++            const size_t limits[]={0,cut,tail};
++            for (unsigned j=0;j<issued;++j)
++            {
++                Lane& lane=lanes[j];
++                ready[j]=lane.task.ready.load(std::memory_order_acquire);
++                if (ready[j])
++                {
++                    prefix[j]=lane.task.keys.data();
++                    const auto& s=lane.task.sample;
++                    detail.parallelTicks += s.finished-s.started;
++                    if (s.finished <= splitTime) ++detail.earlyPublished;
++                }
++                else
++                {
++                    // No wait. This backup was never exposed to the worker.
++                    std::sort(keys.begin()+limits[j],keys.begin()+limits[j+1]);
++                    prefix[j]=keys.data()+limits[j];
++                }
++                Resolve(lane,ready[j],limits[j+1]-limits[j]);
++            }
++            const Key* front=prefix[0];
++            if (issued==2)
++            {
++                ++detail.both;
++                if (ready[0] && ready[1])
++                {
++                    ++detail.acceptedPairs;
++                    const auto& x=lanes[0].task.sample;
++                    const auto& y=lanes[1].task.sample;
++                    const auto overlap=(std::min)(x.finished,y.finished)-(std::max)(x.started,y.started);
++                    if (overlap>0 && x.worker!=y.worker) { ++detail.overlap; detail.sharedTicks+=overlap; }
++                }
++                std::merge(prefix[0],prefix[0]+cut,prefix[1],prefix[1]+(tail-cut),merged.begin());
++                front=merged.data();
++            }
++            size_t a=0,b=offset;
++            while(a<offset && b<n)
++                publish(front[a]<keys[b] ? front[a++] : keys[b++]);
++            while(a<offset) publish(front[a++]);
++            while(b<n) publish(keys[b++]);
++        }
++        detail.finishTicks += Counter()-splitTime;
++        if (verifyOrder)
++        {
++            reference.sort(less);
++            ++stats.compared;
++            if (reference!=active)
++            {
++                ++stats.mismatches;
++                active.sort(less);
++                pipeline=0;
++                mode=Mode::Stock;
++            }
++        }
++    }
++
+     // The producer must finish every owner distance update first, including side effects.
+     template <class Less>
+     void Candidate(List& active, Less less)
+--- a/Client/mods/deathmatch/logic/CClientStreamer.cpp
++++ b/Client/mods/deathmatch/logic/CClientStreamer.cpp
+@@ -175,13 +175,26 @@
+     }
+ 
+     // Update distances every frame
+-    SetExpDistances(&m_ActiveElements);
+-    if (m_pOrder)
+-        m_pOrder->Sort(m_ActiveElements, CompareExpDistance);
++    if (m_pOrder && m_pOrder->Fused())
++    {
++        m_pOrder->UpdateAndSort(m_ActiveElements, CompareExpDistance, [this](CClientStreamElement* element) {
++            element->SetExpDistance(element->GetDistanceToBoundingBoxSquared(m_vecPosition));
++        });
++    }
+     else
+-        m_ActiveElements.sort(CompareExpDistance);
+-
++    {
++        SetExpDistances(&m_ActiveElements);
++        if (m_pOrder)
++            m_pOrder->Sort(m_ActiveElements, CompareExpDistance);
++        else
++            m_ActiveElements.sort(CompareExpDistance);
++    }
++
++    const bool instrument = m_pOrder && m_pOrder->Metrics() && m_ActiveElements.size() >= 4096;
++    auto restreamStart = instrument ? m_pOrder->Timestamp() : 0;
+     Restream(bMovedFar);
++    if (instrument)
++        m_pOrder->detail.restreamTicks += m_pOrder->Timestamp() - restreamStart;
+ }
+ 
+ void CClientStreamer::SetDimension(unsigned short usDimension)
+@@ -499,6 +512,13 @@
+         }
+         else
+         {
++            // Once this capped list is full, the remaining nonresident checks cannot add anything.
++            // Still visit resident elements in order so their callbacks and stream-out rules are unchanged.
++            if (bReachedLimit && static_cast<int>(ClosestStreamedOutList.size()) >= iMaxIn && m_pOrder && m_pOrder->Fused())
++            {
++                ++m_pOrder->detail.skippedChecks;
++                continue;
++            }
+             // Same dimension as us?
+             if (pElement->GetDimension() == m_usDimension || pElement->IsVisibleInAllDimensions())
+             {
+@@ -676,11 +696,20 @@
+         }
+     }
+     m_pSector = pSector;
+-    SetExpDistances(&m_ActiveElements);
+-    if (m_pOrder)
+-        m_pOrder->Sort(m_ActiveElements, CompareExpDistance);
++    if (m_pOrder && m_pOrder->Fused())
++    {
++        m_pOrder->UpdateAndSort(m_ActiveElements, CompareExpDistance, [this](CClientStreamElement* element) {
++            element->SetExpDistance(element->GetDistanceToBoundingBoxSquared(m_vecPosition));
++        });
++    }
+     else
+-        m_ActiveElements.sort(CompareExpDistance);
++    {
++        SetExpDistances(&m_ActiveElements);
++        if (m_pOrder)
++            m_pOrder->Sort(m_ActiveElements, CompareExpDistance);
++        else
++            m_ActiveElements.sort(CompareExpDistance);
++    }
+ }
+ 
+ void CClientStreamer::OnElementEnterSector(CClientStreamElement* pElement, CClientStreamSector* pSector)

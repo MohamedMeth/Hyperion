@@ -1,5 +1,13 @@
 # Release history
 
+## 0.8.5 · 15 December 2026
+
+[Native Core development source and matched results](integration/native-core-0.8.5/README.md). Desktop and the downloadable MSI remain at 0.8.1.
+
+- Added asynchronous polygon evaluation, indexed containment, bounded traversal and empty shader lookup rejection to the isolated 1.6 experiment.
+- Published the source patch series, route, aggregate lap results and checks. Against the prior two-worker control, main-thread CPU per update fell 9.78%, application FPS rose 8.20% and P99 fell 12.84% on the measured scene.
+- Added a separate [provider prototype](integration/native-core-0.8.5/option-a/README.md) for the 1.6 release branch and master. Both client modules linked. The interface has no live multiplayer validation or official deployment approval.
+
 ## 0.8.1 · 14 December 2026
 
 First public source snapshot of the Desktop 0.8.1 development line.

@@ -1,0 +1,302 @@
+{
+  "release-1.6": {
+    "unbound": [
+      {
+        "mutated": "0",
+        "mode": "off",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "0",
+        "mode": "invalid",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "0",
+        "mode": "verify",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "0",
+        "mode": "enabled",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "1",
+        "mode": "off",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "1",
+        "mode": "invalid",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "1",
+        "mode": "verify",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "1",
+        "mode": "enabled",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      }
+    ],
+    "linked": [
+      {
+        "mutated": "0",
+        "mode": "off",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "0",
+        "mode": "invalid",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "0",
+        "mode": "verify",
+        "sent": "21",
+        "consumed": "0",
+        "checked": "8176",
+        "changed": "16",
+        "late": "5"
+      },
+      {
+        "mutated": "0",
+        "mode": "enabled",
+        "sent": "26",
+        "consumed": "8687",
+        "checked": "0",
+        "changed": "17",
+        "late": "9"
+      },
+      {
+        "mutated": "1",
+        "mode": "off",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "1",
+        "mode": "invalid",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "1",
+        "mode": "verify",
+        "sent": "15",
+        "consumed": "0",
+        "checked": "28",
+        "changed": "4",
+        "late": "11"
+      },
+      {
+        "mutated": "1",
+        "mode": "enabled",
+        "sent": "30",
+        "consumed": "196",
+        "checked": "0",
+        "changed": "28",
+        "late": "2"
+      }
+    ]
+  },
+  "master": {
+    "unbound": [
+      {
+        "mutated": "0",
+        "mode": "off",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "0",
+        "mode": "invalid",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "0",
+        "mode": "verify",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "0",
+        "mode": "enabled",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "1",
+        "mode": "off",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "1",
+        "mode": "invalid",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "1",
+        "mode": "verify",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "1",
+        "mode": "enabled",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      }
+    ],
+    "linked": [
+      {
+        "mutated": "0",
+        "mode": "off",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "0",
+        "mode": "invalid",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "0",
+        "mode": "verify",
+        "sent": "16",
+        "consumed": "0",
+        "checked": "3577",
+        "changed": "7",
+        "late": "9"
+      },
+      {
+        "mutated": "0",
+        "mode": "enabled",
+        "sent": "27",
+        "consumed": "12264",
+        "checked": "0",
+        "changed": "24",
+        "late": "3"
+      },
+      {
+        "mutated": "1",
+        "mode": "off",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "1",
+        "mode": "invalid",
+        "sent": "0",
+        "consumed": "0",
+        "checked": "0",
+        "changed": "0",
+        "late": "0"
+      },
+      {
+        "mutated": "1",
+        "mode": "verify",
+        "sent": "30",
+        "consumed": "0",
+        "checked": "210",
+        "changed": "30",
+        "late": "0"
+      },
+      {
+        "mutated": "1",
+        "mode": "enabled",
+        "sent": "28",
+        "consumed": "168",
+        "checked": "0",
+        "changed": "24",
+        "late": "4"
+      }
+    ]
+  }
+}

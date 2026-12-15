@@ -2,6 +2,10 @@
 
 The following are development results from individual sessions. They do not provide a universal frame-rate estimate. Test the specific build, location, workload and hardware you care about.
 
+## Native Core 0.8.5 on the development client
+
+The [matched 1.6 results](../integration/native-core-0.8.5/README.md) cover client-side work on a scripted multiplayer route. The previous two-worker configuration is the control. The provider interface has separate contract tests. Neither result measures the public installer on a retail server.
+
 ## Desktop on the official client
 
 One live MTA 1.6 ABBA session used identical external monitoring in all windows. The candidate narrowed Desktop's existing efficiency-core placement. The game retained its starting scheduling configuration.

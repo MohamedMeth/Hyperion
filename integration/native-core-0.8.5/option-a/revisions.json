@@ -1,0 +1,24 @@
+{
+  "release-1.6": {
+    "base": "a5cc07d71da0f5076a05ae56fa142683b3f55329",
+    "postimages": {
+      "Client/mods/deathmatch/logic/CClientColManager.cpp": "617509e916091491303b9f7795e1f8d732c6d3c2ba4e48a08ce9419cdec1e0bc",
+      "Client/mods/deathmatch/logic/CClientColManager.h": "9f52b8ea3b5615f6e4a8114dbc048c48d351cfceb36b17e35494f28ec572c8ca",
+      "Client/mods/deathmatch/logic/CClientColPolygon.cpp": "a2371136231f9f01395f7d0f433ac50dc90e758c315a6c6ab36e2be2c2839661",
+      "Client/mods/deathmatch/logic/CClientColPolygon.h": "f303b115adf4a1f62116e57b03561002c58a845bc0eec8bd5b68260178e90bf0",
+      "Client/mods/deathmatch/logic/CPolygonQueryExecutor.h": "1d20e3f84b4bcaa8d3f445012d26486e4d4cefcd05e2812a1fff957e89efc68a",
+      "Client/mods/deathmatch/logic/MtaPolygonProviderV1.h": "106a8dff79d1ac13394e644a7ea433937f540123367fd4457cf0a129230bb238"
+    }
+  },
+  "master": {
+    "base": "dbd06997a90738adfbfc035be1cc88a012e17fce",
+    "postimages": {
+      "Client/mods/deathmatch/logic/CClientColManager.cpp": "87361ed7f68c80c6ad0d7e37b475d1379f89ff748c8552f1fc23ecc3a8dcdff5",
+      "Client/mods/deathmatch/logic/CClientColManager.h": "9f52b8ea3b5615f6e4a8114dbc048c48d351cfceb36b17e35494f28ec572c8ca",
+      "Client/mods/deathmatch/logic/CClientColPolygon.cpp": "a2371136231f9f01395f7d0f433ac50dc90e758c315a6c6ab36e2be2c2839661",
+      "Client/mods/deathmatch/logic/CClientColPolygon.h": "f303b115adf4a1f62116e57b03561002c58a845bc0eec8bd5b68260178e90bf0",
+      "Client/mods/deathmatch/logic/CPolygonQueryExecutor.h": "1d20e3f84b4bcaa8d3f445012d26486e4d4cefcd05e2812a1fff957e89efc68a",
+      "Client/mods/deathmatch/logic/MtaPolygonProviderV1.h": "106a8dff79d1ac13394e644a7ea433937f540123367fd4457cf0a129230bb238"
+    }
+  }
+}

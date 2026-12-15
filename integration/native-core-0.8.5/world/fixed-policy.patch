@@ -1,0 +1,61 @@
+--- a/Client/mods/deathmatch/logic/CClientManager.cpp
++++ b/Client/mods/deathmatch/logic/CClientManager.cpp
+@@ -14,6 +14,11 @@
+ 
+ extern CClientGame* g_pClientGame;
+ 
++extern void HyperionSpatialReset();
++extern void HyperionSpatialReport();
++static unsigned activePath=0;
++unsigned HyperionPathMode(){return activePath;}
++
+ CClientManager::CClientManager()
+ {
+     m_pMarkerStreamer = new CClientStreamer(CClientMarker::IsLimitReached, 600.0f, 300, 300);
+@@ -25,8 +30,19 @@
+     m_pLightStreamer = new CClientStreamer(CClientPointLightsManager::IsLightsLimitReached, 600.0f, 300, 300);
+     // Freeze the local developer setting for this manager so no job crosses a policy change.
+     std::string streamOption;
+-    if (g_pCore->GetCVars() && g_pCore->GetCVars()->Get("hyperion_stream_order", streamOption) && streamOption.size() == 1)
+-        m_StreamOrder.Configure(streamOption[0] - '0');
++    activePath=0;
++    HyperionSpatialReset();
++    if (g_pCore->GetCVars() && g_pCore->GetCVars()->Get("hyperion_stream_order",streamOption))
++    {
++        if (streamOption.size()==1)
++            m_StreamOrder.Configure(streamOption[0]-'0');
++        else if (streamOption=="10" || streamOption=="11" || streamOption=="12" || streamOption=="13")
++        {
++            // Opt-in only. Keep the old adaptive sorter and its backoff policy.
++            m_StreamOrder.Configure(8);
++            activePath=streamOption=="10"?3u:streamOption=="11"?5u:streamOption=="12"?1u:4u;
++        }
++    }
+     if (m_StreamOrder.Enabled())
+     {
+         for (auto* streamer :
+@@ -77,6 +93,12 @@
+ {
+     m_bBeingDeleted = true;
+     m_StreamOrder.Drain();
++    if (activePath)
++    {
++        HyperionSpatialReport();
++        activePath=0;
++        HyperionSpatialReset();
++    }
+     ReportStreamOrder();
+ 
+     delete m_pPacketRecorder;
+@@ -266,6 +288,11 @@
+         m_StreamOrder.Policy(), stats.calls, stats.peak, stats.ordered, stats.stock, stats.compact, stats.sent, stats.consumed, stats.acceptedItems, stats.late,
+         stats.busy, stats.skipped, stats.shadowUsed, stats.compared, stats.mismatches, stats.cycles, stats.elapsed, stats.workerElapsed, stats.completed,
+         frequency.QuadPart);
++    if (activePath)
++    {
++        const auto& g=m_StreamOrder.detail;
++        g_pCore->GetConsole()->Printf("[H2:geometry] path=%u points=%llu fallback=%llu invalid=%u",activePath,g.pointUsed,g.pointLate,g.invalid);
++    }
+     const auto& sample = stats.last;
+     if (sample.id)
+         g_pCore->GetConsole()->Printf(

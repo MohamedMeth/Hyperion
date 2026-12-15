@@ -5,7 +5,15 @@
   </picture>
 </p>
 
-# Hyperion Desktop 0.8.1
+# Hyperion
+
+## Native Core 0.8.5 · experimental source
+
+[Results and source](integration/native-core-0.8.5/README.md) · [MTA provider proposal](integration/native-core-0.8.5/option-a/README.md) · [Release history](CHANGELOG.md)
+
+In a matched MTA 1.6 development scene, the combined configuration reduced main-thread CPU per update by **9.78%** and P99 frame time by **12.84%** against the previous two-worker configuration. Application FPS rose from 276.62 to 299.29. Displayed output remained near 165 FPS. The provider proposal was tested separately outside gameplay. These results do not apply to the official client or Desktop installer.
+
+## Hyperion Desktop 0.8.1
 
 Measure game frame pacing on Windows, inspect individual threads and compare reversible scheduling preferences. Hyperion supports external monitoring of **GTA San Andreas** and **Multi Theft Auto**. The experimental engine work is available separately as source.
 
@@ -18,7 +26,7 @@ Measure game frame pacing on Windows, inspect individual threads and compare rev
   <img src="docs/hyperion-light.png" alt="Windows controls page with CPU and RAM safeguards, manual options and stock restoration">
 </picture>
 
-## Start in stock mode
+### Start in stock mode
 
 1. Install the [Microsoft .NET 8 Desktop Runtime, x64](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) on Windows 10 or 11. Check the [installer checksum](downloads/Hyperion-0.8.1-win-x64.msi.sha256) before running the unsigned MSI.
 2. Open **Hyperion Desktop** from Start. Select your installation on **Engine** and choose **Monitor Running Game**. Desktop works without a server resource.
